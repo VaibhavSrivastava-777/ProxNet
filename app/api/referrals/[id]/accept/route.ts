@@ -27,6 +27,11 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ error: "This request is no longer open" }, { status: 409 });
   }
 
+  const { data: me } = await supabase.from("users").select("work_email_verified_at").eq("id", user.id).single();
+  if (!me?.work_email_verified_at) {
+    return NextResponse.json({ error: "Verify your work email before accepting referral requests." }, { status: 403 });
+  }
+
   const { data: seeker } = await supabase.from("users").select("wallet").eq("id", req.seeker_id).single();
   if ((seeker?.wallet ?? 0) < REFERRAL_CREDIT_COST) {
     return NextResponse.json(

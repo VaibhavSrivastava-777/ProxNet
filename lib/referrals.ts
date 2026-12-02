@@ -25,7 +25,7 @@ export async function getCompanyMembers(company: string, excludeUserId?: string,
 
   const { data, error } = await supabase
     .from("users")
-    .select("id, full_name, job_title, company, profile_photo_url")
+    .select("id, full_name, job_title, company, profile_photo_url, work_email_verified_at")
     .eq("is_active", true)
     .eq("is_blocked", false)
     .not("company", "is", null)
@@ -33,7 +33,9 @@ export async function getCompanyMembers(company: string, excludeUserId?: string,
 
   if (error) throw error;
 
+  // Only work-email-verified professionals can give referrals.
   return (data ?? [])
+    .filter((u) => !!u.work_email_verified_at)
     .filter((u) => normalizeCompany(u.company) === key && u.id !== excludeUserId)
     .slice(0, limit);
 }
@@ -44,7 +46,7 @@ export async function getCompanyDirectory() {
 
   const { data: users, error } = await supabase
     .from("users")
-    .select("company")
+    .select("company, work_email_verified_at")
     .eq("is_active", true)
     .eq("is_blocked", false)
     .not("company", "is", null)
@@ -53,6 +55,7 @@ export async function getCompanyDirectory() {
 
   const counts = new Map<string, { name: string; count: number }>();
   for (const u of users ?? []) {
+    if (!u.work_email_verified_at) continue; // count verified professionals only
     const key = normalizeCompany(u.company);
     if (!key) continue;
     const existing = counts.get(key);
