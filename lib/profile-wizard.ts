@@ -3,6 +3,7 @@ import type { User } from "./types";
 export type ProfileWizardStepId =
   | "linkedin_url"
   | "designation"
+  | "work_email"
   | "company"
   | "about_me"
   | "home_location"
@@ -31,6 +32,13 @@ export const PROFILE_WIZARD_STEPS_CONFIG: Record<ProfileWizardStepId, ProfileWiz
     subtitle: "Your designation helps colleagues and nearby peers identify your expertise.",
     badge: "Role",
     icon: "💼",
+  },
+  work_email: {
+    id: "work_email",
+    title: "Verify your work email",
+    subtitle: "Verified professionals can accept referral requests. Your company is confirmed from your work email.",
+    badge: "Verification",
+    icon: "✅",
   },
   company: {
     id: "company",
@@ -80,7 +88,7 @@ export function getMissingProfileWizardSteps(
   // Onboarding is intentionally short: designation, company and notifications.
   // LinkedIn, about-me, home and office are optional and live on the profile page.
   if (!user) {
-    return ["designation", "company", "notifications"];
+    return ["designation", "work_email", "notifications"];
   }
 
   const missing: ProfileWizardStepId[] = [];
@@ -90,9 +98,9 @@ export function getMissingProfileWizardSteps(
     missing.push("designation");
   }
 
-  // 2. Company
-  if (!user.company?.trim()) {
-    missing.push("company");
+  // 2. Work-email verification (skippable). Confirms the company.
+  if (!user.work_email_verified_at) {
+    missing.push("work_email");
   }
 
   // 3. Notifications (only if not already granted)

@@ -59,7 +59,7 @@ export function isOnboardingIncomplete(user: any): boolean {
   const reqs = checkOnboardingRequirements(user);
   // Home location is optional (defaulted at signup). Work-email verification is not
   // an onboarding requirement: unverified professionals can still request referrals.
-  return !(reqs.hasName && reqs.hasEmail && reqs.hasDesignation && reqs.hasCompany);
+  return !(reqs.hasName && reqs.hasEmail && reqs.hasDesignation);
 }
 
 /**
@@ -112,13 +112,18 @@ export function getProfileCompletenessItems(user: any): CompletenessItem[] {
   const reqs = checkOnboardingRequirements(user);
   const hasPhoto = !!user.profile_photo_url?.trim();
 
-  // Five items, 20% each: the fields the referral flow needs.
+  // Four items, 25% each. The company comes from work-email verification.
   return [
-    { key: "full_name", label: "Full Name", weight: 20, completed: reqs.hasName, sectionId: "section-personal" },
-    { key: "job_title", label: "Designation / Role", weight: 20, completed: reqs.hasDesignation, sectionId: "section-personal" },
-    { key: "company", label: "Company Name", weight: 20, completed: reqs.hasCompany, sectionId: "section-personal" },
-    { key: "photo", label: "Profile Photo", weight: 20, completed: hasPhoto, sectionId: "section-personal" },
-    { key: "work_email", label: "Verified work email", weight: 20, completed: !!user.work_email_verified_at, sectionId: "section-personal" },
+    { key: "full_name", label: "Full Name", weight: 25, completed: reqs.hasName, sectionId: "section-personal" },
+    { key: "job_title", label: "Designation / Role", weight: 25, completed: reqs.hasDesignation, sectionId: "section-personal" },
+    { key: "photo", label: "Profile Photo", weight: 25, completed: hasPhoto, sectionId: "section-personal" },
+    {
+      key: "work_email",
+      label: "Verified work email and company",
+      weight: 25,
+      completed: !!user.work_email_verified_at && reqs.hasCompany,
+      sectionId: "section-personal",
+    },
   ];
 }
 

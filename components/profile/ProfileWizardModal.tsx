@@ -9,6 +9,7 @@ import {
 } from "@/lib/profile-wizard";
 import { LocationAutocomplete } from "@/components/map/LocationAutocomplete";
 import { AutocompleteInput } from "@/components/ui/AutocompleteInput";
+import { WorkEmailVerification } from "@/components/verification/WorkEmailVerification";
 import { formatLinkedInUrl, isSyntheticLinkedInUrl } from "@/lib/linkedin/normalize-url";
 
 interface ProfileWizardModalProps {
@@ -318,6 +319,26 @@ export function ProfileWizardModal({
     }
   };
 
+  // Work-email verification finished: record it locally and move on.
+  const handleVerificationDone = (result: { company: string | null; domain: string | null }) => {
+    if (currentUser) {
+      const merged = {
+        ...currentUser,
+        work_email_verified_at: new Date().toISOString(),
+        work_email_domain: result.domain,
+        company: result.company ?? currentUser.company,
+      } as User;
+      setCurrentUser(merged);
+      onUserUpdated(merged);
+    }
+    setErrorMsg("");
+    if (currentStepIndex < totalSteps - 1) {
+      setCurrentStepIndex((prev) => prev + 1);
+    } else {
+      setIsCompleted(true);
+    }
+  };
+
   // Handle skipping current step
   const handleSkipStep = () => {
     setErrorMsg("");
@@ -613,6 +634,11 @@ export function ProfileWizardModal({
                 </div>
               )}
 
+              {/* Step: Work-email verification (confirms the company) */}
+              {currentStepId === "work_email" && (
+                <WorkEmailVerification variant="wizard" onDone={handleVerificationDone} />
+              )}
+
               {/* Step: Designation */}
               {currentStepId === "designation" && (
                 <div className="flex flex-col gap-3">
@@ -887,7 +913,7 @@ export function ProfileWizardModal({
               </button>
 
               <div className="flex items-center gap-2">
-                {currentStepId !== "notifications" && (
+                {currentStepId !== "notifications" && currentStepId !== "work_email" && (
                   <button
                     type="button"
                     onClick={handleSaveStep}

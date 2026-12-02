@@ -1,10 +1,12 @@
 /**
  * Work-email verification.
  *
- * Flow: the professional enters a work email on their company's domain ->
- * a 6-digit code is emailed (Resend) -> the code is entered -> the account is
- * verified and the company domain is recorded (a new company row is created
- * if none exists for that domain yet).
+ * Flow:
+ *   1. Professional enters a work email on their company's domain.
+ *   2. A 6-digit code is emailed (Resend). The code is entered.
+ *   3. The account is verified. If the domain is already known, the company is set from it.
+ *   4. If the domain is new, the professional names the company once (after verification).
+ *      The company is then locked: it can't be changed from the profile.
  */
 import { createHmac, randomInt, timingSafeEqual } from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -82,12 +84,13 @@ export async function requestWorkEmailCode(userId: string, rawEmail: unknown): P
 
   const { data: user } = await supabase
     .from("users")
-    .select("company, work_email_verified_at")
+    .select("work_email_verified_at")
     .eq("id", userId)
     .single();
   if (!user) return { ok: false, status: 404, error: "Account not found." };
-  if (!user.company || !user.company.trim()) {
-    return { ok: false, status: 400, error: "Add your company on your profile before verifying." };
+  // Verification is one-time. The company it sets is locked, so it can't be re-verified.
+  if (user.work_email_verified_at) {
+    return { ok: false, status: 409, error: "Your work email is already verified." };
   }
 
   // Rate limits: per account and per address.
@@ -108,20 +111,6 @@ export async function requestWorkEmailCode(userId: string, rawEmail: unknown): P
     .gte("created_at", hourAgo);
   if ((emailCount ?? 0) >= MAX_CODES_PER_EMAIL_HOUR) {
     return { ok: false, status: 429, error: "Too many codes sent to this address. Try again later." };
-  }
-
-  // The domain must belong to the company the professional declared.
-  const { data: domainRow } = await supabase
-    .from("companies")
-    .select("name")
-    .ilike("domain", parsed.domain)
-    .maybeSingle();
-  if (domainRow && normalizeCompany(domainRow.name) !== normalizeCompany(user.company)) {
-    return {
-      ok: false,
-      status: 409,
-      error: `This domain is registered to ${domainRow.name}. Check that your company on your profile is correct.`,
-    };
   }
 
   // Another account already verified this address.
@@ -158,8 +147,15 @@ export async function requestWorkEmailCode(userId: string, rawEmail: unknown): P
   return { ok: true, expiresInMinutes: CODE_TTL_MINUTES };
 }
 
-/** Checks the code. On success, marks the account verified and records the company domain. */
-export async function confirmWorkEmailCode(userId: string, rawCode: unknown): Promise<Result<{ domain: string; company: string }>> {
+/**
+ * Checks the code. On success the account is verified.
+ * If the domain is already known, the company is set from it. Otherwise
+ * `needsCompany` is true and the professional names the company next.
+ */
+export async function confirmWorkEmailCode(
+  userId: string,
+  rawCode: unknown
+): Promise<Result<{ domain: string; company: string | null; needsCompany: boolean }>> {
   const code = typeof rawCode === "string" ? rawCode.trim() : "";
   if (!/^\d{6}$/.test(code)) return { ok: false, status: 400, error: "Enter the 6-digit code." };
 
@@ -204,35 +200,11 @@ export async function confirmWorkEmailCode(userId: string, rawCode: unknown): Pr
   if (!consumed) return { ok: false, status: 409, error: "This code was already used. Request a new one." };
 
   const domain = otp.email.split("@")[1];
-  const { data: user } = await supabase.from("users").select("company").eq("id", userId).single();
-  const companyName = (user?.company ?? "").trim();
-  if (!companyName) return { ok: false, status: 400, error: "Add your company on your profile before verifying." };
-
-  // Record the company domain. Create the company if it does not exist yet.
   const { data: byDomain } = await supabase
     .from("companies")
-    .select("id, name")
+    .select("name")
     .ilike("domain", domain)
     .maybeSingle();
-  if (byDomain && normalizeCompany(byDomain.name) !== normalizeCompany(companyName)) {
-    return { ok: false, status: 409, error: `This domain is registered to ${byDomain.name}.` };
-  }
-  if (!byDomain) {
-    const { data: byName } = await supabase
-      .from("companies")
-      .select("id, domain")
-      .eq("name_key", normalizeCompany(companyName))
-      .maybeSingle();
-    if (byName) {
-      if (byName.domain && byName.domain.toLowerCase() !== domain) {
-        return { ok: false, status: 409, error: `${companyName} is already linked to another domain.` };
-      }
-      await supabase.from("companies").update({ domain }).eq("id", byName.id);
-    } else {
-      const { error: companyErr } = await supabase.from("companies").insert({ name: companyName, domain });
-      if (companyErr) return { ok: false, status: 500, error: "Could not save the company. Try again." };
-    }
-  }
 
   const { error: userErr } = await supabase
     .from("users")
@@ -240,6 +212,7 @@ export async function confirmWorkEmailCode(userId: string, rawCode: unknown): Pr
       work_email: otp.email,
       work_email_domain: domain,
       work_email_verified_at: new Date().toISOString(),
+      ...(byDomain ? { company: byDomain.name } : {}),
     })
     .eq("id", userId);
   if (userErr) {
@@ -247,7 +220,76 @@ export async function confirmWorkEmailCode(userId: string, rawCode: unknown): Pr
     return { ok: false, status: 409, error: "This work email is already verified by another account." };
   }
 
-  return { ok: true, domain, company: companyName };
+  return {
+    ok: true,
+    domain,
+    company: byDomain?.name ?? null,
+    needsCompany: !byDomain,
+  };
+}
+
+/**
+ * Sets the company for a verified professional whose domain is new.
+ * Allowed once. After this the company cannot be changed.
+ */
+export async function setVerifiedCompany(userId: string, rawName: unknown): Promise<Result<{ company: string; domain: string }>> {
+  const name = typeof rawName === "string" ? rawName.trim().replace(/\s+/g, " ") : "";
+  if (name.length < 2 || name.length > 80) {
+    return { ok: false, status: 400, error: "Enter your company name (2 to 80 characters)." };
+  }
+
+  const supabase = createAdminClient();
+  const { data: user } = await supabase
+    .from("users")
+    .select("company, work_email_domain, work_email_verified_at")
+    .eq("id", userId)
+    .single();
+  if (!user?.work_email_verified_at || !user.work_email_domain) {
+    return { ok: false, status: 403, error: "Verify your work email first." };
+  }
+  if (user.company && user.company.trim()) {
+    return { ok: false, status: 409, error: "Your company is already set and cannot be changed." };
+  }
+
+  const domain = user.work_email_domain.toLowerCase();
+
+  const { data: byDomain } = await supabase
+    .from("companies")
+    .select("name")
+    .ilike("domain", domain)
+    .maybeSingle();
+  if (byDomain) {
+    // Another verified professional on this domain already named the company.
+    if (normalizeCompany(byDomain.name) !== normalizeCompany(name)) {
+      return { ok: false, status: 409, error: `This domain is registered to ${byDomain.name}.` };
+    }
+  } else {
+    const { data: byName } = await supabase
+      .from("companies")
+      .select("id, domain")
+      .eq("name_key", normalizeCompany(name))
+      .maybeSingle();
+    if (byName) {
+      if (byName.domain && byName.domain.toLowerCase() !== domain) {
+        return { ok: false, status: 409, error: `${name} is already linked to another domain.` };
+      }
+      await supabase.from("companies").update({ domain }).eq("id", byName.id);
+    } else {
+      const { error: companyErr } = await supabase.from("companies").insert({ name, domain });
+      if (companyErr) return { ok: false, status: 500, error: "Could not save the company. Try again." };
+    }
+  }
+
+  const { data: updated } = await supabase
+    .from("users")
+    .update({ company: byDomain?.name ?? name })
+    .eq("id", userId)
+    .is("company", null)
+    .select("company")
+    .maybeSingle();
+  if (!updated) return { ok: false, status: 409, error: "Your company is already set and cannot be changed." };
+
+  return { ok: true, company: byDomain?.name ?? name, domain };
 }
 
 export async function getVerificationStatus(userId: string) {
@@ -258,11 +300,13 @@ export async function getVerificationStatus(userId: string) {
     .eq("id", userId)
     .single();
   const verified = !!data?.work_email_verified_at;
+  const company = data?.company?.trim() || null;
   return {
     verified,
     workEmail: verified ? maskEmail(data?.work_email ?? "") : null,
     domain: verified ? data?.work_email_domain ?? null : null,
-    company: data?.company ?? null,
+    company: verified ? company : null,
+    needsCompany: verified && !company,
   };
 }
 

@@ -127,7 +127,6 @@ export async function upsertOAuthUser(params: {
   linkedinProfileUrl?: string | null;
   headline?: string | null;
   referrerCode?: string | null;
-  signupLocation?: { lat: number; lng: number; city: string | null } | null;
 }) {
   const supabase = createAdminClient();
   const normalizedUrl = normalizeLinkedInUrl(params.linkedinProfileUrl);
@@ -232,10 +231,6 @@ export async function upsertOAuthUser(params: {
       email: params.email ?? null,
       full_name: params.name ?? "ProxNet User",
       profile_photo_url: params.picture ?? null,
-      // Default home = where the profile was first created (approximate). Optional.
-      home_lat: params.signupLocation?.lat ?? null,
-      home_lng: params.signupLocation?.lng ?? null,
-      home_name: params.signupLocation?.city ?? null,
       linkedin_profile_url: normalizedUrl,
       company: parsedCompany ?? null,
       job_title: parsedTitle ?? params.headline ?? null,
