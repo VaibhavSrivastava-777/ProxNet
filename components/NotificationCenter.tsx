@@ -252,7 +252,6 @@ export function NotificationCenter({
       {/* Trigger Bell Button */}
       <button
         type="button"
-        data-tour="notification-center-button"
         onClick={(e) => {
           e.preventDefault();
           onToggle();
@@ -279,7 +278,6 @@ export function NotificationCenter({
       {/* Floating Notification Popover / Dropdown */}
       {isOpen && (
         <div
-          data-tour="notification-center-dropdown"
           className="fixed inset-x-3 top-[calc(var(--nav-height,56px)+env(safe-area-inset-top,0px)+16px)] md:absolute md:inset-x-auto md:right-0 md:top-full md:mt-4 w-auto md:w-[410px] max-w-[calc(100vw-1.5rem)] bg-[var(--color-surface)] border border-[var(--color-border-light)] rounded-[var(--radius-lg)] shadow-[var(--shadow-xl)] z-[1050] overflow-hidden animate-fadeInDown flex flex-col backdrop-blur-md"
           style={{ maxHeight: "min(540px, calc(100vh - var(--nav-height,56px) - env(safe-area-inset-top,0px) - 2.5rem))" }}
         >

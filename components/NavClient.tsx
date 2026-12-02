@@ -7,7 +7,6 @@ import { signOutAction } from "@/app/actions";
 import { useEffect, useRef, useState } from "react";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { isProfileIncomplete, calculateProfileCompleteness } from "@/lib/profile-validation";
-import { OnboardingTour } from "@/components/onboarding/OnboardingTour";
 import { RechargeModal } from "@/components/RechargeModal";
 import { SHOW_OTHER_FEATURES } from "@/lib/features";
 import { playNotificationSound, unlockAudioContext, getSoundTypeForNotification, SoundType } from "@/lib/sound";
@@ -109,11 +108,11 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
   const profileCompleteness = profileUser ? calculateProfileCompleteness(profileUser) : 0;
 
   const navLinks = [
-    { href: "/referrals", label: "Referrals", icon: BriefcaseIcon, dataTour: "nav-referrals" },
+    { href: "/referrals", label: "Referrals", icon: BriefcaseIcon },
     ...(SHOW_OTHER_FEATURES
       ? [
-          { href: "/applied", label: "Applied", icon: ClipboardCheckIcon, dataTour: "nav-applied" },
-          { href: "/network", label: "Network", icon: NetworkIcon, dataTour: "nav-network" },
+          { href: "/applied", label: "Applied", icon: ClipboardCheckIcon },
+          { href: "/network", label: "Network", icon: NetworkIcon },
         ]
       : []),
     {
@@ -121,7 +120,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
       label: profileCompleteness === 100 ? "Profile" : `${profileCompleteness}% Profile`,
       icon: UserIcon,
       isProfile: true,
-      dataTour: "nav-profile",
     },
   ];
 
@@ -1009,7 +1007,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
                     <Link
                       key={l.href}
                       href={l.href}
-                      data-tour={l.dataTour}
                       onClick={(e) => handleTabClick(e, l.href)}
                       className="flex h-full items-center gap-2 px-4 text-sm font-medium transition-colors hover:bg-[var(--color-surface-hover)] relative no-underline"
                       style={{
@@ -1069,7 +1066,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
               {session && SHOW_OTHER_FEATURES && (
                 <Link
                   href="/forum"
-                  data-tour="nav-forum"
                   onClick={(e) => handleTabClick(e, "/forum")}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all no-underline ${
                     (currentTab || pathname) === "/forum"
@@ -1100,7 +1096,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
                   <div className="relative" ref={desktopDropdownRef}>
                   <button
                     type="button"
-                    data-tour="user-menu"
                     onClick={() => setDesktopMenuOpen(!desktopMenuOpen)}
                     className="avatar avatar-sm text-[var(--color-primary)] bg-[var(--color-primary-subtle)] hover:scale-105 transition-transform flex items-center justify-center font-bold"
                     style={{ border: "none", outline: "none", padding: 0, cursor: "pointer" }}
@@ -1212,7 +1207,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
             {session && SHOW_OTHER_FEATURES && (
               <Link
                 href="/forum"
-                data-tour="nav-forum"
                 onClick={(e) => handleTabClick(e, "/forum")}
                 className={`p-1.5 rounded-lg text-xs font-semibold relative flex items-center justify-center transition-colors no-underline ${
                   (currentTab || pathname) === "/forum"
@@ -1242,7 +1236,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
                 <div className="relative" ref={mobileDropdownRef}>
                 <button
                   type="button"
-                  data-tour="user-menu"
                   onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
                   className="avatar avatar-sm text-[var(--color-primary)] bg-[var(--color-primary-subtle)] hover:scale-105 transition-transform flex items-center justify-center font-bold"
                   style={{ border: "none", outline: "none", padding: 0, cursor: "pointer" }}
@@ -1361,7 +1354,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
         </div>
       )}
 
-      {session && <OnboardingTour />}
       <RechargeModal
         isOpen={showRechargeModal}
         onClose={() => setShowRechargeModal(false)}
@@ -1471,7 +1463,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
               <Link
                 key={l.href}
                 href={l.href}
-                data-tour={l.dataTour}
                 onClick={(e) => handleTabClick(e, l.href)}
                 className="flex flex-1 flex-col items-center justify-center gap-1 h-full transition-colors relative no-underline"
                 style={{
@@ -1671,7 +1662,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
         </div>
       )}
 
-      {session && <OnboardingTour />}
     </>
   );
 }
