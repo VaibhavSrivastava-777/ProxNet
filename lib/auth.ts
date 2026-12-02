@@ -1,7 +1,7 @@
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
 import CredentialsProvider from "next-auth/providers/credentials";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { findUserByLinkedInSub, upsertOAuthUser } from "./users";
 
 // Google is the only sign-in provider. The `linkedin_sub` column and
@@ -63,12 +63,28 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const prof = profile as Record<string, any> | undefined;
       const picture = u.image || prof?.picture || null;
 
+      // Approximate location at signup (Vercel IP geolocation). Used only as the default home
+      // location for a brand-new account; the professional can change it later.
+      let signupLocation: { lat: number; lng: number; city: string | null } | null = null;
+      try {
+        const h = await headers();
+        const lat = Number(h.get("x-vercel-ip-latitude"));
+        const lng = Number(h.get("x-vercel-ip-longitude"));
+        if (h.get("x-vercel-ip-latitude") && h.get("x-vercel-ip-longitude") && Number.isFinite(lat) && Number.isFinite(lng)) {
+          const city = h.get("x-vercel-ip-city");
+          signupLocation = { lat, lng, city: city ? decodeURIComponent(city) : null };
+        }
+      } catch {
+        // headers() may not be available in all contexts
+      }
+
       const dbUser = await upsertOAuthUser({
         sub: sub,
         email: u.email || prof?.email || null,
         name: u.name || prof?.name || null,
         picture: picture,
         referrerCode,
+        signupLocation,
       });
       return !!dbUser;
     },

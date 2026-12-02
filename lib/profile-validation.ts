@@ -57,13 +57,9 @@ export function checkOnboardingRequirements(user: any): OnboardingRequirements {
 export function isOnboardingIncomplete(user: any): boolean {
   if (!user) return true;
   const reqs = checkOnboardingRequirements(user);
-  return !(
-    reqs.hasName &&
-    reqs.hasEmail &&
-    reqs.hasDesignation &&
-    reqs.hasCompany &&
-    reqs.hasHomeLocation
-  );
+  // Home location is optional (defaulted at signup). Work-email verification is not
+  // an onboarding requirement: unverified professionals can still request referrals.
+  return !(reqs.hasName && reqs.hasEmail && reqs.hasDesignation && reqs.hasCompany);
 }
 
 /**
@@ -114,29 +110,15 @@ export function getProfileCompletenessItems(user: any): CompletenessItem[] {
   if (!user) return [];
 
   const reqs = checkOnboardingRequirements(user);
-  const hasLinkedIn = !!user.linkedin_profile_url?.trim();
   const hasPhoto = !!user.profile_photo_url?.trim();
-  const hasBio = !!(user.professional_bio?.trim() || user.about?.trim());
-  const hasResume = !!(user.resume_url?.trim() || user.resume_text?.trim());
-  const hasSocial = !!(
-    (Array.isArray(user.help_offers) && user.help_offers.length > 0) ||
-    (Array.isArray(user.tinkering_with) && user.tinkering_with.length > 0) ||
-    (Array.isArray(user.ask_me_about) && user.ask_me_about.length > 0) ||
-    user.society_name?.trim() ||
-    user.quick_chat_preference
-  );
 
+  // Five items, 20% each: the fields the referral flow needs.
   return [
-    { key: "full_name", label: "Full Name", weight: 10, completed: reqs.hasName, sectionId: "section-personal" },
-    { key: "email", label: "Email Address", weight: 10, completed: reqs.hasEmail, sectionId: "section-personal" },
-    { key: "job_title", label: "Designation / Role", weight: 10, completed: reqs.hasDesignation, sectionId: "section-personal" },
-    { key: "company", label: "Company Name", weight: 10, completed: reqs.hasCompany, sectionId: "section-personal" },
-    { key: "home_location", label: "Home Location", weight: 10, completed: reqs.hasHomeLocation, sectionId: "section-location" },
-    { key: "linkedin", label: "LinkedIn Profile", weight: 10, completed: hasLinkedIn, sectionId: "section-personal" },
-    { key: "photo", label: "Profile Photo", weight: 10, completed: hasPhoto, sectionId: "section-personal" },
-    { key: "bio", label: "Professional Bio", weight: 10, completed: hasBio, sectionId: "section-personal" },
-    { key: "resume", label: "Resume Upload", weight: 10, completed: hasResume, sectionId: "section-personal" },
-    { key: "social", label: "Neighbor Scrapbook", weight: 10, completed: hasSocial, sectionId: "section-scrapbook" },
+    { key: "full_name", label: "Full Name", weight: 20, completed: reqs.hasName, sectionId: "section-personal" },
+    { key: "job_title", label: "Designation / Role", weight: 20, completed: reqs.hasDesignation, sectionId: "section-personal" },
+    { key: "company", label: "Company Name", weight: 20, completed: reqs.hasCompany, sectionId: "section-personal" },
+    { key: "photo", label: "Profile Photo", weight: 20, completed: hasPhoto, sectionId: "section-personal" },
+    { key: "work_email", label: "Verified work email", weight: 20, completed: !!user.work_email_verified_at, sectionId: "section-personal" },
   ];
 }
 
