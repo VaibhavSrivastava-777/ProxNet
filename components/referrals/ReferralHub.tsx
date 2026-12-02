@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { WorkEmailVerification } from "@/components/verification/WorkEmailVerification";
 
 type Company = { key: string; name: string; count: number; logoUrl: string | null };
 type Giver = { id: string; name: string; title: string | null; photo: string | null };
@@ -94,6 +95,8 @@ export function ReferralHub() {
           {hub ? `${hub.balance} credits` : ""}
         </div>
       </header>
+
+      <WorkEmailVerification />
 
       <nav className="flex gap-2 border-b border-[var(--color-border-light)] pb-2" aria-label="Referral sections">
         <TabButton active={tab === "find"} onClick={() => setTab("find")}>

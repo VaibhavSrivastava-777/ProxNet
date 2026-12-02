@@ -77,10 +77,10 @@ export async function POST(request: Request) {
 
   const { data: giver } = await supabase
     .from("users")
-    .select("id, full_name, company, is_active, is_blocked")
+    .select("id, full_name, company, is_active, is_blocked, work_email_verified_at")
     .eq("id", giverId)
     .maybeSingle();
-  if (!giver || !giver.company || !giver.is_active || giver.is_blocked) {
+  if (!giver || !giver.company || !giver.is_active || giver.is_blocked || !giver.work_email_verified_at) {
     return NextResponse.json({ error: "This professional is not available" }, { status: 404 });
   }
 
