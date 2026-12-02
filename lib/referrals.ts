@@ -33,9 +33,8 @@ export async function getCompanyMembers(company: string, excludeUserId?: string,
 
   if (error) throw error;
 
-  // Only work-email-verified professionals can give referrals.
+  // All professionals are listed. Only verified ones can accept (checked when requesting and accepting).
   return (data ?? [])
-    .filter((u) => !!u.work_email_verified_at)
     .filter((u) => normalizeCompany(u.company) === key && u.id !== excludeUserId)
     .slice(0, limit);
 }
@@ -55,7 +54,6 @@ export async function getCompanyDirectory() {
 
   const counts = new Map<string, { name: string; count: number }>();
   for (const u of users ?? []) {
-    if (!u.work_email_verified_at) continue; // count verified professionals only
     const key = normalizeCompany(u.company);
     if (!key) continue;
     const existing = counts.get(key);
