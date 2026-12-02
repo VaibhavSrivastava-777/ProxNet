@@ -47,6 +47,9 @@ export interface User {
   ask_me_about?: string[];
   quick_chat_preference?: "chai" | "walk" | "weekend_coffee" | "dm_only" | string | null;
   society_name?: string | null;
+  work_email?: string | null;
+  work_email_domain?: string | null;
+  work_email_verified_at?: string | null;
   created_at: string;
   updated_at: string;
 }

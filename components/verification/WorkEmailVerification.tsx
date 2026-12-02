@@ -2,22 +2,43 @@
 
 import { useEffect, useState } from "react";
 
-type Status = { verified: boolean; workEmail: string | null; domain: string | null; company: string | null };
+type Status = {
+  verified: boolean;
+  workEmail: string | null;
+  domain: string | null;
+  company: string | null;
+  needsCompany: boolean;
+};
 
-/** Verification card: work email -> 6-digit code -> verified professional. */
-export function WorkEmailVerification() {
+type Props = {
+  /** "wizard" shows a skip option and calls onDone when finished. "card" is the standalone version. */
+  variant?: "card" | "wizard";
+  onDone?: (result: { company: string | null; domain: string | null }) => void;
+  onSkip?: () => void;
+};
+
+/**
+ * Work-email verification.
+ * Stages: email -> 6-digit code -> (new domain only) company name -> done.
+ * The company is entered only after the email is verified, and it is locked once set.
+ */
+export function WorkEmailVerification({ variant = "card", onDone, onSkip }: Props) {
   const [status, setStatus] = useState<Status | null>(null);
-  const [stage, setStage] = useState<"email" | "code">("email");
+  const [stage, setStage] = useState<"email" | "code" | "company">("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
+  const [companyName, setCompanyName] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   useEffect(() => {
     fetch("/api/verification/status", { cache: "no-store" })
       .then((r) => r.json())
-      .then((j) => setStatus(j))
-      .catch(() => setStatus({ verified: false, workEmail: null, domain: null, company: null }));
+      .then((j: Status) => {
+        setStatus(j);
+        if (j.verified && j.needsCompany) setStage("company");
+      })
+      .catch(() => setStatus({ verified: false, workEmail: null, domain: null, company: null, needsCompany: false }));
   }, []);
 
   const post = async (url: string, body: unknown) => {
@@ -28,6 +49,12 @@ export function WorkEmailVerification() {
     });
     const json = await res.json().catch(() => ({}));
     return { ok: res.ok, json };
+  };
+
+  const finish = (company: string | null, domain: string | null) => {
+    setStatus({ verified: true, workEmail: email || status?.workEmail || null, domain, company, needsCompany: false });
+    setMessage({ kind: "ok", text: company ? `Verified. You are now a verified professional at ${company}.` : "Verified." });
+    onDone?.({ company, domain });
   };
 
   const sendCode = async (e: React.FormEvent) => {
@@ -48,13 +75,29 @@ export function WorkEmailVerification() {
     const { ok, json } = await post("/api/verification/work-email/confirm", { code });
     setBusy(false);
     if (!ok) return setMessage({ kind: "err", text: json.error || "Verification failed." });
-    setStatus({ verified: true, workEmail: email, domain: json.domain, company: json.company });
-    setMessage({ kind: "ok", text: "Verified. You can now accept referral requests." });
+    if (json.needsCompany) {
+      setStatus((s) => ({ ...(s as Status), verified: true, domain: json.domain, company: null, needsCompany: true }));
+      setStage("company");
+      setMessage({ kind: "ok", text: "Email verified. Now enter your company name. It can't be changed later." });
+      return;
+    }
+    finish(json.company ?? null, json.domain ?? null);
+  };
+
+  const saveCompany = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setMessage(null);
+    const { ok, json } = await post("/api/verification/work-email/company", { company: companyName });
+    setBusy(false);
+    if (!ok) return setMessage({ kind: "err", text: json.error || "Could not save the company." });
+    finish(json.company, json.domain);
   };
 
   if (!status) return null;
 
-  if (status.verified) {
+  // Done (card view): compact summary.
+  if (status.verified && !status.needsCompany && variant === "card") {
     return (
       <div className="card flex items-center justify-between gap-3 p-3 text-sm">
         <span>
@@ -66,16 +109,21 @@ export function WorkEmailVerification() {
     );
   }
 
+  const heading =
+    stage === "company" ? "Name your company" : "Verify your work email";
+  const body =
+    stage === "company"
+      ? "Enter the company you work for. You can't change it later, so check the spelling."
+      : "Verified professionals can accept referral requests. Use your company email. Personal emails are not accepted.";
+
   return (
-    <section className="card flex flex-col gap-3 p-4">
+    <section className={variant === "card" ? "card flex flex-col gap-3 p-4" : "flex flex-col gap-4"}>
       <div>
-        <h2 className="text-h3 m-0">Verify your work email</h2>
-        <p className="text-caption m-0">
-          Verified professionals can accept referral requests. Use your company email. Personal emails are not accepted.
-        </p>
+        <h2 className={variant === "card" ? "text-h3 m-0" : "text-h2 m-0"}>{heading}</h2>
+        <p className="text-caption m-0 mt-1">{body}</p>
       </div>
 
-      {stage === "email" ? (
+      {stage === "email" && (
         <form onSubmit={sendCode} className="flex flex-col gap-2 sm:flex-row">
           <input
             type="email"
@@ -90,7 +138,9 @@ export function WorkEmailVerification() {
             {busy ? "Sending…" : "Send code"}
           </button>
         </form>
-      ) : (
+      )}
+
+      {stage === "code" && (
         <form onSubmit={confirmCode} className="flex flex-col gap-2 sm:flex-row">
           <input
             inputMode="numeric"
@@ -120,6 +170,24 @@ export function WorkEmailVerification() {
         </form>
       )}
 
+      {stage === "company" && (
+        <form onSubmit={saveCompany} className="flex flex-col gap-2 sm:flex-row">
+          <input
+            required
+            minLength={2}
+            maxLength={80}
+            value={companyName}
+            onChange={(e) => setCompanyName(e.target.value)}
+            placeholder="e.g. Dell Technologies"
+            className="input flex-1"
+            autoComplete="organization"
+          />
+          <button type="submit" disabled={busy || companyName.trim().length < 2} className="btn btn-primary btn-sm">
+            {busy ? "Saving…" : "Save company"}
+          </button>
+        </form>
+      )}
+
       {message && (
         <p
           role="status"
@@ -127,6 +195,12 @@ export function WorkEmailVerification() {
         >
           {message.text}
         </p>
+      )}
+
+      {variant === "wizard" && stage !== "company" && onSkip && (
+        <button type="button" onClick={onSkip} className="self-start text-sm font-semibold text-[var(--color-text-secondary)] bg-transparent border-none cursor-pointer p-0">
+          Skip for now
+        </button>
       )}
     </section>
   );

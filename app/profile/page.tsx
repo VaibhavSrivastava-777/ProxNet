@@ -1,31 +1,18 @@
-import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/session";
-import { ProfileForm } from "@/components/profile/ProfileForm";
+import { ProfileView } from "@/components/profile/ProfileView";
 
 export default async function ProfilePage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
   return (
-    <div
-      className="animate-fadeIn"
-      style={{
-        maxWidth: 720,
-        marginLeft: "auto",
-        marginRight: "auto",
-        padding: "32px 16px 120px 16px",
-      }}
-    >
-      <div style={{ marginBottom: 24 }}>
-        <h1 className="text-h1">Your Profile</h1>
-        <p className="text-body-sm" style={{ marginTop: 4 }}>
-          Manage your professional details and privacy settings.
-        </p>
-      </div>
-      <Suspense fallback={<div className="text-center py-12 text-sm text-[var(--color-text-secondary)]">Loading form...</div>}>
-        <ProfileForm initialUser={user} />
-      </Suspense>
-    </div>
+    <main className="mx-auto max-w-2xl px-4 pb-24 pt-8">
+      <header className="mb-6">
+        <h1 className="text-h2 m-0">Profile</h1>
+        <p className="text-caption m-0">Your name, role and verified company.</p>
+      </header>
+      <ProfileView initialUser={user} />
+    </main>
   );
 }

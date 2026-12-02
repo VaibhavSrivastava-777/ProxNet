@@ -1,9 +1,9 @@
 import type { User } from "./types";
-import { isSyntheticLinkedInUrl } from "./linkedin/normalize-url";
 
 export type ProfileWizardStepId =
   | "linkedin_url"
   | "designation"
+  | "work_email"
   | "company"
   | "about_me"
   | "home_location"
@@ -32,6 +32,13 @@ export const PROFILE_WIZARD_STEPS_CONFIG: Record<ProfileWizardStepId, ProfileWiz
     subtitle: "Your designation helps colleagues and nearby peers identify your expertise.",
     badge: "Role",
     icon: "💼",
+  },
+  work_email: {
+    id: "work_email",
+    title: "Verify your work email",
+    subtitle: "Verified professionals can accept referral requests. Your company is confirmed from your work email.",
+    badge: "Verification",
+    icon: "✅",
   },
   company: {
     id: "company",
@@ -78,56 +85,25 @@ export function getMissingProfileWizardSteps(
   user: Partial<User> | null,
   notificationsGranted: boolean = false
 ): ProfileWizardStepId[] {
+  // Onboarding is intentionally short: designation, company and notifications.
+  // LinkedIn, about-me, home and office are optional and live on the profile page.
   if (!user) {
-    return [
-      "linkedin_url",
-      "designation",
-      "company",
-      "about_me",
-      "home_location",
-      "office_location",
-    ];
+    return ["designation", "work_email", "notifications"];
   }
 
   const missing: ProfileWizardStepId[] = [];
 
-  // 1. LinkedIn Profile URL (missing or synthetic sub token)
-  const hasValidLinkedIn =
-    Boolean(user.linkedin_profile_url?.trim()) &&
-    !isSyntheticLinkedInUrl(user.linkedin_profile_url, user.linkedin_sub);
-  if (!hasValidLinkedIn) {
-    missing.push("linkedin_url");
-  }
-
-  // 2. Designation
+  // 1. Designation
   if (!user.job_title?.trim()) {
     missing.push("designation");
   }
 
-  // 3. Company
-  if (!user.company?.trim()) {
-    missing.push("company");
+  // 2. Work-email verification (skippable). Confirms the company.
+  if (!user.work_email_verified_at) {
+    missing.push("work_email");
   }
 
-  // 4. About Me / Bio
-  const hasBio = Boolean(user.about?.trim() || user.professional_bio?.trim());
-  if (!hasBio) {
-    missing.push("about_me");
-  }
-
-  // 5. Home Location
-  const hasHome = user.home_lat != null && user.home_lng != null && Number(user.home_lat) !== 0;
-  if (!hasHome) {
-    missing.push("home_location");
-  }
-
-  // 6. Office Location
-  const hasOffice = user.office_lat != null && user.office_lng != null && Number(user.office_lat) !== 0;
-  if (!hasOffice) {
-    missing.push("office_location");
-  }
-
-  // 7. Notifications (only if not already granted)
+  // 3. Notifications (only if not already granted)
   const isAndroidBridge = typeof window !== "undefined" && Boolean((window as any).AndroidBridge);
   const isPushClaimed = Boolean(
     (user as any)?.profile_digest?.push_reward_claimed ||

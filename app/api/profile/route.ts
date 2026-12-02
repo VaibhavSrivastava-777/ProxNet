@@ -7,7 +7,9 @@ import { normalizeLinkedInUrl } from "@/lib/linkedin/normalize-url";
 import { isProfileIncomplete, calculateProfileCompleteness } from "@/lib/profile-validation";
 import { initiateWelcomeMessage } from "@/lib/ai-chat";
 import { awardWalletCredits, checkAndAwardPioneerBounty } from "@/lib/wallet";
-async function reverseGeocode(lat: number, lng: number): Promise<string | null> {
+import { reverseGeocodeGoogle as reverseGeocode } from "@/lib/geocode";
+
+async function reverseGeocodeNominatim(lat: number, lng: number): Promise<string | null> {
   try {
     const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16`, {
       headers: {
@@ -85,7 +87,7 @@ export async function PATCH(request: Request) {
   const wasIncomplete = isProfileIncomplete(user);
 
   if (body.full_name !== undefined) updates.full_name = body.full_name;
-  if (body.company !== undefined) updates.company = body.company;
+  // Company is never edited here. It is set only through work-email verification, then locked.
   if (body.job_title !== undefined) updates.job_title = body.job_title;
   if (body.about !== undefined) updates.about = body.about;
   if (body.professional_bio !== undefined) updates.professional_bio = body.professional_bio;
