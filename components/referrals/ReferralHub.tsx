@@ -112,14 +112,24 @@ export function ReferralHub() {
 
       <WorkEmailVerification />
 
-      <nav className="flex gap-2 border-b border-[var(--color-border-light)] pb-2" aria-label="Referral sections">
-        <TabButton active={tab === "find"} onClick={() => setTab("find")}>
-          Find a referral
+      <nav
+        className="flex gap-1.5 overflow-x-auto border-b border-[var(--color-border-light)] pb-2"
+        aria-label="Referral sections"
+      >
+        <TabButton active={tab === "find"} onClick={() => setTab("find")} icon={<SearchIcon />}>
+          <span className="hidden sm:inline">Find a referral</span>
+          <span className="sm:hidden">Find</span>
         </TabButton>
-        <TabButton active={tab === "incoming"} onClick={() => setTab("incoming")}>
-          Requests for me{pendingIncoming > 0 ? ` (${pendingIncoming})` : ""}
+        <TabButton active={tab === "incoming"} onClick={() => setTab("incoming")} icon={<InboxIcon />}>
+          <span className="hidden sm:inline">Requests for me</span>
+          <span className="sm:hidden">For me</span>
+          {pendingIncoming > 0 && (
+            <span className="rounded-full bg-[var(--color-accent)] px-1.5 text-[11px] font-bold leading-4 text-white">
+              {pendingIncoming}
+            </span>
+          )}
         </TabButton>
-        <TabButton active={tab === "mine"} onClick={() => setTab("mine")}>
+        <TabButton active={tab === "mine"} onClick={() => setTab("mine")} icon={<SendIcon />}>
           My requests
         </TabButton>
       </nav>
@@ -177,20 +187,67 @@ export function ReferralHub() {
   );
 }
 
-function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+function TabButton({
+  active,
+  onClick,
+  icon,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`rounded-full px-4 py-2 text-sm font-semibold transition-colors ${
+      className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold transition-colors sm:px-4 ${
         active
-          ? "bg-[var(--color-primary)] text-white"
-          : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]"
+          ? "bg-[var(--color-primary)] text-[var(--color-text-inverse)]"
+          : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]"
       }`}
     >
+      {icon}
       {children}
     </button>
+  );
+}
+
+/** Inline outline icons (no icon library in this project). */
+function TabIcon({ children }: { children: React.ReactNode }) {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
+      {children}
+    </svg>
+  );
+}
+
+function SearchIcon() {
+  return (
+    <TabIcon>
+      <circle cx="11" cy="11" r="7" />
+      <path d="M20 20l-3.5-3.5" />
+    </TabIcon>
+  );
+}
+
+function InboxIcon() {
+  return (
+    <TabIcon>
+      <path d="M22 12h-6l-2 3h-4l-2-3H2" />
+      <path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+    </TabIcon>
+  );
+}
+
+function SendIcon() {
+  return (
+    <TabIcon>
+      <path d="M22 2L11 13" />
+      <path d="M22 2l-7 20-4-9-9-4 20-7z" />
+    </TabIcon>
   );
 }
 
