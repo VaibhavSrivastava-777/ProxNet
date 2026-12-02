@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { WorkEmailVerification } from "@/components/verification/WorkEmailVerification";
 import { VerificationBadge } from "@/components/verification/VerificationBadge";
+import { ReferralSearch } from "@/components/referrals/ReferralSearch";
 
 type Company = { key: string; name: string; count: number; logoUrl: string | null };
 type Giver = { id: string; name: string; title: string | null; photo: string | null; verified: boolean };
@@ -194,7 +195,32 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
 }
 
 /** Step 1: company logos. Step 2: professionals at that company. */
-function FindReferral({
+type FindProps = React.ComponentProps<typeof CompanyBrowse>;
+
+/** Search bar (companies and designations) above the company browser. */
+function FindReferral(props: FindProps) {
+  const [query, setQuery] = useState("");
+  const searching = query.trim().length >= 2;
+  return (
+    <div className="flex flex-col gap-4">
+      <ReferralSearch
+        query={query}
+        onQueryChange={setQuery}
+        balance={props.balance}
+        canRequest={props.canRequest}
+        busyId={props.busyId}
+        onRequest={props.onRequest}
+        onOpenCompany={(c) => {
+          setQuery("");
+          props.onSelect(c);
+        }}
+      />
+      {!searching && <CompanyBrowse {...props} />}
+    </div>
+  );
+}
+
+function CompanyBrowse({
   balance,
   canRequest,
   busyId,
