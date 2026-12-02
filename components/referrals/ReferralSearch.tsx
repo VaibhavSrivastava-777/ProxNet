@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { VerificationBadge } from "@/components/verification/VerificationBadge";
+import { useEffect, useMemo, useState } from "react";
 
 export type SearchCompany = { key: string; name: string; count: number; logoUrl: string | null };
 type SearchPerson = {
@@ -13,6 +12,7 @@ type SearchPerson = {
   photo: string | null;
   verified: boolean;
 };
+type SearchIndex = { companies: SearchCompany[]; people: SearchPerson[] };
 
 type Props = {
   query: string;
@@ -24,38 +24,76 @@ type Props = {
   onOpenCompany: (company: SearchCompany) => void;
 };
 
-/** Search box for companies (by name) and professionals (by designation). */
+const MAX_COMPANIES = 10;
+const MAX_PEOPLE = 30;
+
+// Loaded once per page session and shared across mounts, so tab switches and typing never refetch.
+let indexPromise: Promise<SearchIndex> | null = null;
+
+function loadIndex(): Promise<SearchIndex> {
+  if (!indexPromise) {
+    indexPromise = fetch("/api/referrals/directory", { cache: "no-store" })
+      .then((r) => {
+        if (!r.ok) throw new Error("Failed to load search index");
+        return r.json() as Promise<SearchIndex>;
+      })
+      .catch((err) => {
+        indexPromise = null; // allow a retry on next mount
+        throw err;
+      });
+  }
+  return indexPromise;
+}
+
+function VerifiedTick() {
+  return (
+    <svg
+      role="img"
+      aria-label="Verified"
+      viewBox="0 0 20 20"
+      width="16"
+      height="16"
+      className="shrink-0"
+    >
+      <circle cx="10" cy="10" r="10" fill="#16a34a" />
+      <path d="M6 10.5l2.5 2.5L14 7.5" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Search box for companies (by name) and professionals (by designation). Filters in memory. */
 export function ReferralSearch({ query, onQueryChange, balance, canRequest, busyId, onRequest, onOpenCompany }: Props) {
-  const [companies, setCompanies] = useState<SearchCompany[]>([]);
-  const [people, setPeople] = useState<SearchPerson[]>([]);
-  const [loading, setLoading] = useState(false);
-  const term = query.trim();
+  const [index, setIndex] = useState<SearchIndex | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const term = query.trim().toLowerCase();
   const active = term.length >= 2;
 
-  // Debounced search.
   useEffect(() => {
-    if (!active) {
-      setCompanies([]);
-      setPeople([]);
-      return;
-    }
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      setLoading(true);
-      fetch(`/api/referrals/search?q=${encodeURIComponent(term)}`, { cache: "no-store", signal: controller.signal })
-        .then((r) => r.json())
-        .then((j) => {
-          setCompanies(j.companies ?? []);
-          setPeople(j.people ?? []);
-        })
-        .catch(() => {})
-        .finally(() => setLoading(false));
-    }, 300);
+    let cancelled = false;
+    loadIndex()
+      .then((data) => {
+        if (!cancelled) setIndex(data);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadError(true);
+      });
     return () => {
-      clearTimeout(timer);
-      controller.abort();
+      cancelled = true;
     };
-  }, [term, active]);
+  }, []);
+
+  const results = useMemo(() => {
+    if (!index || !active) return { companies: [] as SearchCompany[], people: [] as SearchPerson[] };
+    const companies = index.companies
+      .filter((c) => c.name.toLowerCase().includes(term))
+      .slice(0, MAX_COMPANIES);
+    const people = index.people
+      .filter((p) => (p.title ?? "").toLowerCase().includes(term))
+      .slice(0, MAX_PEOPLE);
+    return { companies, people };
+  }, [index, term, active]);
+
+  const loading = !index && !loadError;
 
   return (
     <div className="flex flex-col gap-3">
@@ -72,17 +110,21 @@ export function ReferralSearch({ query, onQueryChange, balance, canRequest, busy
 
       {active && (
         <div className="flex flex-col gap-4">
-          {loading && <p className="m-0 text-sm text-[var(--color-text-secondary)]">Searching…</p>}
+          {loading && <p className="m-0 text-sm text-[var(--color-text-secondary)]">Loading search…</p>}
 
-          {!loading && companies.length === 0 && people.length === 0 && (
-            <p className="m-0 text-sm text-[var(--color-text-secondary)]">No matches for “{term}”.</p>
+          {loadError && (
+            <p className="m-0 text-sm text-[var(--color-text-secondary)]">Search is unavailable right now. Please refresh.</p>
           )}
 
-          {companies.length > 0 && (
+          {!loading && !loadError && results.companies.length === 0 && results.people.length === 0 && (
+            <p className="m-0 text-sm text-[var(--color-text-secondary)]">No matches for “{query.trim()}”.</p>
+          )}
+
+          {results.companies.length > 0 && (
             <div className="flex flex-col gap-2">
               <div className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-secondary)]">Companies</div>
               <ul className="flex flex-col gap-2 list-none p-0 m-0">
-                {companies.map((c) => (
+                {results.companies.map((c) => (
                   <li key={c.key}>
                     <button
                       type="button"
@@ -100,23 +142,22 @@ export function ReferralSearch({ query, onQueryChange, balance, canRequest, busy
             </div>
           )}
 
-          {people.length > 0 && (
+          {results.people.length > 0 && (
             <div className="flex flex-col gap-2">
               <div className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-secondary)]">Professionals</div>
               <ul className="flex flex-col gap-2 list-none p-0 m-0">
-                {people.map((p) => {
+                {results.people.map((p) => {
                   const cannotAfford = balance < 1;
                   const disabled = !canRequest || !p.verified || cannotAfford || busyId === p.id;
                   return (
                     <li key={p.id} className="card flex items-center justify-between gap-3 p-4">
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2 min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
                           <span className="font-semibold truncate">{p.name}</span>
-                          <VerificationBadge verified={p.verified} />
+                          {p.verified && <VerifiedTick />}
                         </div>
-                        <div className="text-xs text-[var(--color-text-secondary)] truncate">
-                          {p.title || "Professional"} · {p.company}
-                        </div>
+                        <div className="text-sm text-[var(--color-text)] truncate">{p.title || "Professional"}</div>
+                        <div className="text-xs text-[var(--color-text-secondary)] truncate">{p.company}</div>
                       </div>
                       <button
                         type="button"
