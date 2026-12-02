@@ -306,11 +306,11 @@ function CompanyBrowse({
               <div className="flex items-center gap-3 min-w-0">
                 <Avatar name={g.name} photo={g.photo} />
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-semibold truncate">{g.name}</span>
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="font-semibold break-words">{g.name}</span>
                     <VerificationBadge verified={g.verified} />
                   </div>
-                  <div className="text-xs text-[var(--color-text-secondary)] truncate">{g.title || "Professional"}</div>
+                  <div className="text-xs text-[var(--color-text-secondary)] break-words">{g.title || "Professional"}</div>
                 </div>
               </div>
               <button
@@ -374,16 +374,16 @@ function RequestList({
           <li key={r.id} className="card flex flex-col gap-3 p-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold truncate">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold break-words">
                     {role === "giver" ? `${otherName} wants a referral` : `Referral from ${otherName}`}
                   </span>
                   <VerificationBadge verified={!!other?.work_email_verified_at} />
                 </div>
-                <div className="text-xs text-[var(--color-text-secondary)]">
-                  {r.company}
-                  {other?.job_title ? ` · ${other.job_title}` : ""}
-                </div>
+                {other?.job_title && (
+                  <div className="text-xs text-[var(--color-text-secondary)] break-words">{other.job_title}</div>
+                )}
+                <div className="text-xs text-[var(--color-text-secondary)] break-words">{r.company}</div>
               </div>
               <span className="shrink-0 text-xs font-semibold text-[var(--color-text-secondary)]">
                 {STATUS_TEXT[r.status]}
