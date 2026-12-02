@@ -16,7 +16,7 @@ export async function GET() {
   const supabase = createAdminClient();
 
   const [{ data: me }, { data: asSeeker }, { data: asGiver }] = await Promise.all([
-    supabase.from("users").select("wallet").eq("id", user.id).single(),
+    supabase.from("users").select("wallet, work_email_verified_at").eq("id", user.id).single(),
     supabase
       .from("referral_requests")
       .select(REQUEST_COLUMNS)
@@ -34,7 +34,7 @@ export async function GET() {
   const all = [...(asSeeker ?? []), ...(asGiver ?? [])];
   const personIds = Array.from(new Set(all.flatMap((r) => [r.seeker_id, r.giver_id])));
   const { data: people } = personIds.length
-    ? await supabase.from("users").select("id, full_name, job_title, company").in("id", personIds)
+    ? await supabase.from("users").select("id, full_name, job_title, company, work_email_verified_at").in("id", personIds)
     : { data: [] as any[] };
   const byId = new Map((people ?? []).map((p) => [p.id, p]));
 
@@ -46,6 +46,7 @@ export async function GET() {
 
   return NextResponse.json({
     balance: me?.wallet ?? 0,
+    verified: !!me?.work_email_verified_at,
     creditCost: REFERRAL_CREDIT_COST,
     asSeeker: (asSeeker ?? []).map(withPeople),
     asGiver: (asGiver ?? []).map(withPeople),
@@ -67,7 +68,12 @@ export async function POST(request: Request) {
 
   const supabase = createAdminClient();
 
-  const { data: me } = await supabase.from("users").select("wallet, full_name").eq("id", user.id).single();
+  const { data: me } = await supabase
+    .from("users")
+    .select("wallet, full_name, work_email_verified_at")
+    .eq("id", user.id)
+    .single();
+  // Unverified professionals can request referrals. Only verified ones can accept (see accept route).
   if ((me?.wallet ?? 0) < REFERRAL_CREDIT_COST) {
     return NextResponse.json(
       { error: `You need ${REFERRAL_CREDIT_COST} credit to request a referral.` },

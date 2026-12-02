@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { User } from "@/lib/types";
 import { WorkEmailVerification } from "@/components/verification/WorkEmailVerification";
+import { VerificationBadge } from "@/components/verification/VerificationBadge";
 import { LocationAutocomplete } from "@/components/map/LocationAutocomplete";
 import { RechargeModal } from "@/components/RechargeModal";
 import { signOutAction } from "@/app/actions";
@@ -129,6 +130,7 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
               {user.job_title || "Add your designation"}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+              <VerificationBadge verified={verified} />
               {verified && hasCompany ? (
                 <span className="rounded-full bg-[var(--color-primary-subtle)] px-2 py-0.5 font-semibold text-[var(--color-primary)]">
                   ✓ {user.company}
