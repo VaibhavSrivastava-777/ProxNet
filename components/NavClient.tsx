@@ -3,12 +3,10 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
-import { useTheme } from "./ThemeProvider";
 import { signOutAction } from "@/app/actions";
 import { useEffect, useRef, useState } from "react";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { isProfileIncomplete, calculateProfileCompleteness } from "@/lib/profile-validation";
-import { OnboardingTour } from "@/components/onboarding/OnboardingTour";
 import { RechargeModal } from "@/components/RechargeModal";
 import { SHOW_OTHER_FEATURES } from "@/lib/features";
 import { playNotificationSound, unlockAudioContext, getSoundTypeForNotification, SoundType } from "@/lib/sound";
@@ -53,14 +51,8 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
     pathname.startsWith("/jobs/chat/") ||
     pathname.startsWith("/carpool/chat/") ||
     pathname === "/proxnet-ai";
-  const { theme, resolved, setTheme } = useTheme();
   const isIosUser = typeof window !== "undefined" && (/iphone|ipad|ipod/i.test(window.navigator.userAgent) || (window.navigator.userAgent.includes("Mac") && window.navigator.maxTouchPoints > 0));
 
-  const toggleTheme = () => {
-    if (theme === "light") setTheme("dark");
-    else if (theme === "dark") setTheme("system");
-    else setTheme("light");
-  };
 
   const [currentTab, setCurrentTab] = useState<string>(pathname);
 
@@ -116,11 +108,11 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
   const profileCompleteness = profileUser ? calculateProfileCompleteness(profileUser) : 0;
 
   const navLinks = [
-    { href: "/referrals", label: "Referrals", icon: BriefcaseIcon, dataTour: "nav-referrals" },
+    { href: "/referrals", label: "Referrals", icon: BriefcaseIcon },
     ...(SHOW_OTHER_FEATURES
       ? [
-          { href: "/applied", label: "Applied", icon: ClipboardCheckIcon, dataTour: "nav-applied" },
-          { href: "/network", label: "Network", icon: NetworkIcon, dataTour: "nav-network" },
+          { href: "/applied", label: "Applied", icon: ClipboardCheckIcon },
+          { href: "/network", label: "Network", icon: NetworkIcon },
         ]
       : []),
     {
@@ -128,7 +120,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
       label: profileCompleteness === 100 ? "Profile" : `${profileCompleteness}% Profile`,
       icon: UserIcon,
       isProfile: true,
-      dataTour: "nav-profile",
     },
   ];
 
@@ -1016,7 +1007,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
                     <Link
                       key={l.href}
                       href={l.href}
-                      data-tour={l.dataTour}
                       onClick={(e) => handleTabClick(e, l.href)}
                       className="flex h-full items-center gap-2 px-4 text-sm font-medium transition-colors hover:bg-[var(--color-surface-hover)] relative no-underline"
                       style={{
@@ -1076,7 +1066,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
               {session && SHOW_OTHER_FEATURES && (
                 <Link
                   href="/forum"
-                  data-tour="nav-forum"
                   onClick={(e) => handleTabClick(e, "/forum")}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all no-underline ${
                     (currentTab || pathname) === "/forum"
@@ -1092,19 +1081,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
                   )}
                 </Link>
               )}
-              <button
-                type="button"
-                data-tour="theme-toggle"
-                onClick={(e) => { e.preventDefault(); toggleTheme(); }}
-                className="btn-icon btn-ghost flex items-center justify-center text-[var(--color-text-secondary)]"
-                aria-label={`Current theme: ${theme}. Click to switch.`}
-                title={`Theme: ${theme === "system" ? `System Auto (${resolved})` : theme === "dark" ? "Dark" : "Light"}`}
-              >
-                {theme === "light" && <SunIcon className="h-5 w-5" />}
-                {theme === "dark" && <MoonIcon className="h-5 w-5" />}
-                {theme === "system" && <SystemIcon className="h-5 w-5" />}
-              </button>
-
               <NotificationCenter
                 notifications={inAppNotifications}
                 isOpen={desktopNotificationsOpen}
@@ -1120,7 +1096,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
                   <div className="relative" ref={desktopDropdownRef}>
                   <button
                     type="button"
-                    data-tour="user-menu"
                     onClick={() => setDesktopMenuOpen(!desktopMenuOpen)}
                     className="avatar avatar-sm text-[var(--color-primary)] bg-[var(--color-primary-subtle)] hover:scale-105 transition-transform flex items-center justify-center font-bold"
                     style={{ border: "none", outline: "none", padding: 0, cursor: "pointer" }}
@@ -1170,42 +1145,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
                           <GrowIcon className="h-4 w-4" /> Grow
                         </Link>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDesktopMenuOpen(false);
-                          window.dispatchEvent(new CustomEvent("open-proxnet-tour"));
-                        }}
-                        className="w-full text-left px-4 py-2 hover:bg-[var(--color-surface-hover)] flex items-center gap-2 text-sm text-[var(--color-text)] transition-colors cursor-pointer border-none bg-transparent"
-                      >
-                        <span>🚀</span> Take a Tour
-                      </button>
-                      <div className="px-4 py-2 border-t border-[var(--color-border-light)] flex flex-col gap-1.5 text-xs text-[var(--color-text-secondary)]">
-                        <span className="font-semibold text-[11px] uppercase tracking-wider text-[var(--color-text-tertiary)]">Theme</span>
-                        <div className="flex bg-[var(--color-surface-hover)] rounded-lg p-0.5 border border-[var(--color-border-light)] justify-between">
-                          <button
-                            type="button"
-                            onClick={() => setTheme("light")}
-                            className={`flex-1 py-1 px-1 rounded text-[11px] font-semibold transition-all text-center cursor-pointer border-none ${theme === "light" ? "bg-[var(--color-primary)] text-white shadow-sm" : "bg-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"}`}
-                          >
-                            Light
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setTheme("dark")}
-                            className={`flex-1 py-1 px-1 rounded text-[11px] font-semibold transition-all text-center cursor-pointer border-none ${theme === "dark" ? "bg-[var(--color-primary)] text-white shadow-sm" : "bg-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"}`}
-                          >
-                            Dark
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setTheme("system")}
-                            className={`flex-1 py-1 px-1 rounded text-[11px] font-semibold transition-all text-center cursor-pointer border-none ${theme === "system" ? "bg-[var(--color-primary)] text-white shadow-sm" : "bg-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"}`}
-                          >
-                            System
-                          </button>
-                        </div>
-                      </div>
                       <form action={signOutAction} className="w-full">
                         <button
                           type="submit"
@@ -1268,7 +1207,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
             {session && SHOW_OTHER_FEATURES && (
               <Link
                 href="/forum"
-                data-tour="nav-forum"
                 onClick={(e) => handleTabClick(e, "/forum")}
                 className={`p-1.5 rounded-lg text-xs font-semibold relative flex items-center justify-center transition-colors no-underline ${
                   (currentTab || pathname) === "/forum"
@@ -1284,19 +1222,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
                 )}
               </Link>
             )}
-            <button
-              type="button"
-              data-tour="theme-toggle"
-              onClick={(e) => { e.preventDefault(); toggleTheme(); }}
-              className="btn-icon btn-ghost flex items-center justify-center text-[var(--color-text-secondary)]"
-              aria-label={`Current theme: ${theme}. Click to switch.`}
-              title={`Theme: ${theme === "system" ? `System Auto (${resolved})` : theme === "dark" ? "Dark" : "Light"}`}
-            >
-              {theme === "light" && <SunIcon className="h-5 w-5" />}
-              {theme === "dark" && <MoonIcon className="h-5 w-5" />}
-              {theme === "system" && <SystemIcon className="h-5 w-5" />}
-            </button>
-
             <NotificationCenter
               notifications={inAppNotifications}
               isOpen={mobileNotificationsOpen}
@@ -1311,7 +1236,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
                 <div className="relative" ref={mobileDropdownRef}>
                 <button
                   type="button"
-                  data-tour="user-menu"
                   onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
                   className="avatar avatar-sm text-[var(--color-primary)] bg-[var(--color-primary-subtle)] hover:scale-105 transition-transform flex items-center justify-center font-bold"
                   style={{ border: "none", outline: "none", padding: 0, cursor: "pointer" }}
@@ -1361,42 +1285,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
                         <GrowIcon className="h-4 w-4" /> Earn Points & Badges
                       </Link>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        window.dispatchEvent(new CustomEvent("open-proxnet-tour"));
-                      }}
-                      className="w-full text-left px-4 py-2 hover:bg-[var(--color-surface-hover)] flex items-center gap-2 text-sm text-[var(--color-text)] transition-colors cursor-pointer border-none bg-transparent"
-                    >
-                      <span>🚀</span> Take a Tour
-                    </button>
-                    <div className="px-4 py-2 border-t border-[var(--color-border-light)] mt-1">
-                      <p className="text-[11px] font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-1">Theme</p>
-                      <div className="flex bg-[var(--color-surface-secondary)] p-0.5 rounded-md border border-[var(--color-border-light)]">
-                        <button
-                          type="button"
-                          onClick={() => setTheme("light")}
-                          className={`flex-1 py-1 px-1 rounded text-[11px] font-semibold transition-all text-center cursor-pointer border-none ${theme === "light" ? "bg-[var(--color-primary)] text-white shadow-sm" : "bg-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"}`}
-                        >
-                          Light
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTheme("dark")}
-                          className={`flex-1 py-1 px-1 rounded text-[11px] font-semibold transition-all text-center cursor-pointer border-none ${theme === "dark" ? "bg-[var(--color-primary)] text-white shadow-sm" : "bg-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"}`}
-                        >
-                          Dark
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTheme("system")}
-                          className={`flex-1 py-1 px-1 rounded text-[11px] font-semibold transition-all text-center cursor-pointer border-none ${theme === "system" ? "bg-[var(--color-primary)] text-white shadow-sm" : "bg-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"}`}
-                        >
-                          System
-                        </button>
-                      </div>
-                    </div>
                     <form action={signOutAction} className="w-full">
                       <button
                         type="submit"
@@ -1466,7 +1354,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
         </div>
       )}
 
-      {session && <OnboardingTour />}
       <RechargeModal
         isOpen={showRechargeModal}
         onClose={() => setShowRechargeModal(false)}
@@ -1576,7 +1463,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
               <Link
                 key={l.href}
                 href={l.href}
-                data-tour={l.dataTour}
                 onClick={(e) => handleTabClick(e, l.href)}
                 className="flex flex-1 flex-col items-center justify-center gap-1 h-full transition-colors relative no-underline"
                 style={{
@@ -1776,7 +1662,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
         </div>
       )}
 
-      {session && <OnboardingTour />}
     </>
   );
 }
@@ -1819,30 +1704,6 @@ function SparklesIcon(props: any) {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
       <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09l2.846.813-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456ZM16.894 20.567 16.5 21.75l-.394-1.183a2.25 2.25 0 0 0-1.423-1.423L13.5 18.75l1.183-.394a2.25 2.25 0 0 0 1.423-1.423l.394-1.183.394 1.183a2.25 2.25 0 0 0 1.423 1.423l1.183.394-1.183.394a2.25 2.25 0 0 0-1.423 1.423Z" />
-    </svg>
-  );
-}
-
-function SunIcon(props: any) {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z" />
-    </svg>
-  );
-}
-
-function MoonIcon(props: any) {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M21.752 15.002A9.72 9.72 0 0 1 18 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 0 0 3 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 0 0 9.002-5.998Z" />
-    </svg>
-  );
-}
-
-function SystemIcon(props: any) {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M9 17.25v1.007a3 3 0 0 1-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0 1 15 18.257V17.25m6-12V15a2.25 2.25 0 0 1-2.25 2.25H5.25A2.25 2.25 0 0 1 3 15V5.25A2.25 2.25 0 0 1 5.25 3h13.5A2.25 2.25 0 0 1 21 5.25Z" />
     </svg>
   );
 }
