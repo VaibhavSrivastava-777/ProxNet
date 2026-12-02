@@ -3,10 +3,17 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { WorkEmailVerification } from "@/components/verification/WorkEmailVerification";
+import { VerificationBadge } from "@/components/verification/VerificationBadge";
 
 type Company = { key: string; name: string; count: number; logoUrl: string | null };
 type Giver = { id: string; name: string; title: string | null; photo: string | null };
-type Person = { id: string; full_name: string | null; job_title: string | null; company: string | null } | null;
+type Person = {
+  id: string;
+  full_name: string | null;
+  job_title: string | null;
+  company: string | null;
+  work_email_verified_at?: string | null;
+} | null;
 type Req = {
   id: string;
   seeker_id: string;
@@ -19,7 +26,7 @@ type Req = {
   seeker: Person;
   giver: Person;
 };
-type Hub = { balance: number; creditCost: number; asSeeker: Req[]; asGiver: Req[] };
+type Hub = { balance: number; verified: boolean; creditCost: number; asSeeker: Req[]; asGiver: Req[] };
 type Tab = "find" | "incoming" | "mine";
 type Notice = { kind: "ok" | "err"; text: string };
 
@@ -96,6 +103,12 @@ export function ReferralHub() {
         </div>
       </header>
 
+      {hub && !hub.verified && (
+        <p className="m-0 rounded-lg bg-[var(--color-accent-subtle)] px-4 py-2 text-sm">
+          Verify your work email to give referrals. You can still request them.
+        </p>
+      )}
+
       <WorkEmailVerification />
 
       <nav className="flex gap-2 border-b border-[var(--color-border-light)] pb-2" aria-label="Referral sections">
@@ -126,6 +139,7 @@ export function ReferralHub() {
       {tab === "find" && (
         <FindReferral
           balance={hub?.balance ?? 0}
+          canRequest={true}
           busyId={busyId}
           companies={companies}
           selected={selectedCompany}
@@ -141,6 +155,7 @@ export function ReferralHub() {
           empty="No requests for you right now."
           requests={incoming}
           role="giver"
+          canAccept={!!hub?.verified}
           busyId={busyId}
           onAccept={(id) => act(id, `/api/referrals/${id}/accept`, undefined, "Accepted. The seeker has been charged 1 credit.")}
           onDecline={(id) => act(id, `/api/referrals/${id}/decline`, undefined, "Request declined.")}
@@ -181,6 +196,7 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
 /** Step 1: company logos. Step 2: professionals at that company. */
 function FindReferral({
   balance,
+  canRequest,
   busyId,
   companies,
   selected,
@@ -188,6 +204,7 @@ function FindReferral({
   onRequest,
 }: {
   balance: number;
+  canRequest: boolean;
   busyId: string | null;
   companies: Company[] | null;
   selected: Company | null;
@@ -269,11 +286,17 @@ function FindReferral({
               </div>
               <button
                 type="button"
-                disabled={cannotAfford || busyId === g.id}
+                disabled={!canRequest || cannotAfford || busyId === g.id}
                 onClick={() => onRequest(g.id)}
                 className="btn btn-primary btn-sm shrink-0"
               >
-                {busyId === g.id ? "Sending…" : cannotAfford ? "Need 1 credit" : "Request referral"}
+                {busyId === g.id
+                  ? "Sending…"
+                  : !canRequest
+                    ? "Verify to request"
+                    : cannotAfford
+                      ? "Need 1 credit"
+                      : "Request referral"}
               </button>
             </li>
           );
@@ -287,6 +310,7 @@ function RequestList({
   requests,
   role,
   empty,
+  canAccept = false,
   busyId,
   onAccept,
   onDecline,
@@ -296,6 +320,7 @@ function RequestList({
   requests: Req[];
   role: "giver" | "seeker";
   empty: string;
+  canAccept?: boolean;
   busyId: string | null;
   onAccept?: (id: string) => Promise<unknown>;
   onDecline?: (id: string) => Promise<unknown>;
@@ -318,8 +343,11 @@ function RequestList({
           <li key={r.id} className="card flex flex-col gap-3 p-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="font-semibold truncate">
-                  {role === "giver" ? `${otherName} wants a referral` : `Referral from ${otherName}`}
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold truncate">
+                    {role === "giver" ? `${otherName} wants a referral` : `Referral from ${otherName}`}
+                  </span>
+                  <VerificationBadge verified={!!other?.work_email_verified_at} />
                 </div>
                 <div className="text-xs text-[var(--color-text-secondary)]">
                   {r.company}
@@ -333,7 +361,7 @@ function RequestList({
 
             {role === "giver" && r.status === "requested" && onAccept && onDecline && (
               <div className="flex gap-2">
-                <button type="button" disabled={busy} onClick={() => onAccept(r.id)} className="btn btn-primary btn-sm">
+                <button type="button" disabled={busy || !canAccept} onClick={() => onAccept(r.id)} className="btn btn-primary btn-sm">
                   {busy ? "Working…" : "Accept (seeker pays 1 credit)"}
                 </button>
                 <button type="button" disabled={busy} onClick={() => onDecline(r.id)} className="btn btn-sm">
