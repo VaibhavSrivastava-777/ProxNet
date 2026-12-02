@@ -2,6 +2,7 @@
 import { fcmMessaging } from "./firebase-admin";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { deduplicateNotifications, getNotificationDeduplicationKey } from "./notification-deduplication";
+import { isEmailSuppressed } from "./email-policy";
 
 /**
  * Frames FCM notification title and body into concise, complete sentences
@@ -274,7 +275,10 @@ export async function sendNotification(
     // 1. Fallback: if 0 devices received FCM (or user has no FCM tokens), ALWAYS fall back to Resend email
     // 2. Detailed / Priority notifications: ALWAYS sent via Resend in addition to FCM
     const isFallback = !hasSuccessfulFcm;
-    const shouldSendEmail = isFallback || isDetailedNotification || isPriorityNotification;
+    // Top-opportunity, job-opportunity and reminder emails are switched off (see lib/email-policy.ts).
+    const emailSuppressed = isEmailSuppressed(notifType, title, body);
+    const shouldSendEmail =
+      !emailSuppressed && (isFallback || isDetailedNotification || isPriorityNotification);
 
     if (shouldSendEmail) {
       let { data: user, error: uError } = await supabase
