@@ -6,7 +6,7 @@ import { WorkEmailVerification } from "@/components/verification/WorkEmailVerifi
 import { VerificationBadge } from "@/components/verification/VerificationBadge";
 
 type Company = { key: string; name: string; count: number; logoUrl: string | null };
-type Giver = { id: string; name: string; title: string | null; photo: string | null };
+type Giver = { id: string; name: string; title: string | null; photo: string | null; verified: boolean };
 type Person = {
   id: string;
   full_name: string | null;
@@ -280,13 +280,16 @@ function FindReferral({
               <div className="flex items-center gap-3 min-w-0">
                 <Avatar name={g.name} photo={g.photo} />
                 <div className="min-w-0">
-                  <div className="font-semibold truncate">{g.name}</div>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-semibold truncate">{g.name}</span>
+                    <VerificationBadge verified={g.verified} />
+                  </div>
                   <div className="text-xs text-[var(--color-text-secondary)] truncate">{g.title || "Professional"}</div>
                 </div>
               </div>
               <button
                 type="button"
-                disabled={!canRequest || cannotAfford || busyId === g.id}
+                disabled={!canRequest || !g.verified || cannotAfford || busyId === g.id}
                 onClick={() => onRequest(g.id)}
                 className="btn btn-primary btn-sm shrink-0"
               >
@@ -294,9 +297,11 @@ function FindReferral({
                   ? "Sending…"
                   : !canRequest
                     ? "Verify to request"
-                    : cannotAfford
-                      ? "Need 1 credit"
-                      : "Request referral"}
+                    : !g.verified
+                      ? "Not verified yet"
+                      : cannotAfford
+                        ? "Need 1 credit"
+                        : "Request referral"}
               </button>
             </li>
           );

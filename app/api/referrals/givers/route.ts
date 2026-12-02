@@ -17,6 +17,7 @@ export async function GET(request: Request) {
       name: m.full_name || "Professional",
       title: m.job_title || null,
       photo: m.profile_photo_url || null,
+      verified: !!m.work_email_verified_at,
     })),
   });
 }
