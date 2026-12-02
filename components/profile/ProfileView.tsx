@@ -4,14 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { User } from "@/lib/types";
 import { WorkEmailVerification } from "@/components/verification/WorkEmailVerification";
-import { VerificationBadge } from "@/components/verification/VerificationBadge";
 import { LocationAutocomplete } from "@/components/map/LocationAutocomplete";
 import { RechargeModal } from "@/components/RechargeModal";
 import { signOutAction } from "@/app/actions";
 
 type Notice = { kind: "ok" | "err"; text: string } | null;
 
-/** Clean profile: identity, work verification, locations, credits, account. */
+/** Compact profile: identity, work verification, locations, credits, account. */
 export function ProfileView({ initialUser }: { initialUser: User }) {
   const [user, setUser] = useState<User>(initialUser);
   const [fullName, setFullName] = useState(initialUser.full_name ?? "");
@@ -105,11 +104,16 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
       {/* Identity */}
-      <section className="card flex flex-col gap-5 p-6">
-        <div className="flex items-center gap-4">
-          <div className="relative shrink-0">
+      <section className="card overflow-hidden">
+        <div
+          className="h-16"
+          style={{ background: "linear-gradient(90deg, var(--color-primary), var(--color-accent))" }}
+          aria-hidden="true"
+        />
+        <div className="flex flex-col gap-3 px-5 pb-5 sm:flex-row sm:items-end sm:gap-4">
+          <div className="-mt-10 shrink-0 rounded-full border-4 border-[var(--color-surface)] bg-[var(--color-surface)]">
             {user.profile_photo_url ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
@@ -124,27 +128,33 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
               </span>
             )}
           </div>
+
           <div className="min-w-0 flex-1">
-            <div className="truncate text-lg font-bold">{user.full_name || "Your name"}</div>
+            <div className="truncate text-lg font-bold leading-tight">{user.full_name || "Your name"}</div>
             <div className="truncate text-sm text-[var(--color-text-secondary)]">
               {user.job_title || "Add your designation"}
             </div>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-              <VerificationBadge verified={verified} />
-              {verified && hasCompany ? (
-                <span className="rounded-full bg-[var(--color-primary-subtle)] px-2 py-0.5 font-semibold text-[var(--color-primary)]">
-                  ✓ {user.company}
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {verified ? (
+                <span className="badge badge-success">
+                  <CheckIcon /> Verified
                 </span>
               ) : (
-                <span className="text-[var(--color-text-secondary)]">Company unlocks after work-email verification</span>
+                <span className="badge badge-neutral">Unverified</span>
+              )}
+              {verified && hasCompany ? (
+                <span className="badge badge-primary truncate max-w-full">{user.company}</span>
+              ) : (
+                <span className="text-xs text-[var(--color-text-tertiary)]">Company unlocks after work-email verification</span>
               )}
             </div>
           </div>
+
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
             disabled={busy}
-            className="btn btn-sm shrink-0"
+            className="btn btn-secondary btn-sm shrink-0"
           >
             Change photo
           </button>
@@ -160,28 +170,28 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
             }}
           />
         </div>
+      </section>
 
-        {notice && (
-          <div
-            role="status"
-            className={`rounded-lg px-4 py-2 text-sm ${
-              notice.kind === "ok"
-                ? "bg-[var(--color-primary-subtle)] text-[var(--color-primary)]"
-                : "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300"
-            }`}
-          >
-            {notice.text}
-          </div>
-        )}
+      {notice && (
+        <div
+          role="status"
+          className={`alert ${notice.kind === "ok" ? "alert-info" : "alert-error"}`}
+        >
+          {notice.text}
+        </div>
+      )}
 
+      {/* Details */}
+      <section className="card flex flex-col gap-3 p-5">
+        <h2 className="text-overline m-0">Details</h2>
         <form
-          className="grid grid-cols-1 gap-4 sm:grid-cols-2"
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2"
           onSubmit={(e) => {
             e.preventDefault();
             save({ full_name: fullName.trim(), job_title: jobTitle.trim() }, "Details saved.");
           }}
         >
-          <label className="flex flex-col gap-1.5 text-sm font-semibold">
+          <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--color-text-secondary)]">
             Full name
             <input
               className="input"
@@ -191,7 +201,7 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
               maxLength={80}
             />
           </label>
-          <label className="flex flex-col gap-1.5 text-sm font-semibold">
+          <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--color-text-secondary)]">
             Designation
             <input
               className="input"
@@ -201,7 +211,7 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
               maxLength={80}
             />
           </label>
-          <div className="sm:col-span-2 flex justify-end">
+          <div className="flex justify-end sm:col-span-2">
             <button type="submit" disabled={busy} className="btn btn-primary btn-sm">
               {busy ? "Saving…" : "Save details"}
             </button>
@@ -210,51 +220,39 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
       </section>
 
       {/* Work verification */}
-      <WorkEmailVerification variant="card" onDone={(r) => setUser((u) => ({
-        ...u,
-        work_email_verified_at: new Date().toISOString(),
-        work_email_domain: r.domain,
-        company: r.company ?? u.company,
-      }))} />
-
-      {/* Company (read-only once verified) */}
-      <section className="card flex flex-col gap-2 p-6">
-        <h2 className="text-h3 m-0">Company</h2>
-        {hasCompany ? (
-          <p className="m-0 text-sm">
-            {user.company}
-            {verified && <span className="ml-2 text-xs text-[var(--color-text-secondary)]">Set by your work email. Locked.</span>}
-          </p>
-        ) : (
-          <p className="m-0 text-sm text-[var(--color-text-secondary)]">
-            Verify your work email to add your company. It can't be edited afterwards.
-          </p>
-        )}
-      </section>
+      <WorkEmailVerification
+        variant="card"
+        onDone={(r) =>
+          setUser((u) => ({
+            ...u,
+            work_email_verified_at: new Date().toISOString(),
+            work_email_domain: r.domain,
+            company: r.company ?? u.company,
+          }))
+        }
+      />
 
       {/* Locations (optional) */}
-      <section className="card flex flex-col gap-5 p-6">
+      <section className="card flex flex-col gap-4 p-5">
         <div>
-          <h2 className="text-h3 m-0">Locations</h2>
+          <h2 className="text-overline m-0">Locations</h2>
           <p className="text-caption m-0">Optional. Used for nearby features.</p>
         </div>
 
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-sm font-semibold">Home</div>
-              <div className="truncate text-sm text-[var(--color-text-secondary)]">
-                {user.home_name || (user.home_lat != null ? "Current location" : "Not set")}
-              </div>
+        <div className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[var(--color-surface-secondary)] px-3 py-2.5">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-[var(--color-text-secondary)]">Home</div>
+            <div className="truncate text-sm">
+              {user.home_name || (user.home_lat != null ? "Current location" : "Not set")}
             </div>
-            <button type="button" onClick={useCurrentLocation} disabled={busy} className="btn btn-sm shrink-0">
-              Use current location
-            </button>
           </div>
+          <button type="button" onClick={useCurrentLocation} disabled={busy} className="btn btn-secondary btn-sm shrink-0">
+            Use current location
+          </button>
         </div>
 
-        <div className="flex flex-col gap-2">
-          <div className="text-sm font-semibold">Workplace</div>
+        <div className="flex flex-col gap-1.5">
+          <div className="text-xs font-semibold text-[var(--color-text-secondary)]">Workplace</div>
           <LocationAutocomplete
             value={officeQuery}
             placeholder="Search your office or tech park"
@@ -267,36 +265,46 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
         </div>
       </section>
 
-      {/* Credits */}
-      <section className="card flex items-center justify-between gap-4 p-6">
-        <div>
-          <h2 className="text-h3 m-0">Credits</h2>
-          <p className="text-caption m-0">
-            {balance === null ? "—" : `${balance} credit${balance === 1 ? "" : "s"} available`}
-          </p>
+      {/* Credits and account */}
+      <section className="card flex flex-col gap-4 p-5">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h2 className="text-overline m-0">Credits</h2>
+            <p className="m-0 text-lg font-bold text-[var(--color-primary)]">
+              {balance === null ? "—" : `${balance} credit${balance === 1 ? "" : "s"}`}
+            </p>
+          </div>
+          <button type="button" onClick={() => setShowRecharge(true)} className="btn btn-primary btn-sm">
+            Add credits
+          </button>
         </div>
-        <button type="button" onClick={() => setShowRecharge(true)} className="btn btn-primary btn-sm">
-          Add credits
-        </button>
-      </section>
 
-      {/* Account */}
-      <section className="card flex flex-col gap-3 p-6">
-        <h2 className="text-h3 m-0">Account</h2>
-        <div className="flex flex-wrap items-center gap-4 text-sm">
-          <span className="text-[var(--color-text-secondary)]">{user.email}</span>
-          <form action={signOutAction}>
-            <button type="submit" className="bg-transparent border-none p-0 font-semibold text-[var(--color-primary)] cursor-pointer">
-              Sign out
-            </button>
-          </form>
-          <Link href="/delete-account" className="font-semibold text-red-600 dark:text-red-400">
-            Delete account
-          </Link>
+        <div className="divider" />
+
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <span className="truncate text-[var(--color-text-secondary)]">{user.email}</span>
+          <div className="flex items-center gap-4">
+            <form action={signOutAction}>
+              <button type="submit" className="cursor-pointer border-none bg-transparent p-0 font-semibold text-[var(--color-primary)]">
+                Sign out
+              </button>
+            </form>
+            <Link href="/delete-account" className="font-semibold text-[var(--color-error)]">
+              Delete account
+            </Link>
+          </div>
         </div>
       </section>
 
       <RechargeModal isOpen={showRecharge} onClose={() => setShowRecharge(false)} walletBalance={balance} />
     </div>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg viewBox="0 0 20 20" width="12" height="12" aria-hidden="true" fill="none">
+      <path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
