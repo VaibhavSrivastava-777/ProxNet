@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { confirmWorkEmailCode } from "@/lib/work-email";
+import { alertAnalysesForNewInsider } from "@/lib/job-analysis";
 
 export async function POST(request: Request) {
   const user = await getCurrentUser();
@@ -9,5 +10,8 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}));
   const result = await confirmWorkEmailCode(user.id, body?.code);
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+  if (result.company) {
+    await alertAnalysesForNewInsider(result.company, user.id).catch((err) => console.error("Insider alert failed:", err));
+  }
   return NextResponse.json({ ok: true, domain: result.domain, company: result.company });
 }

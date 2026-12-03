@@ -1,0 +1,156 @@
+/**
+ * Job-fit analysis: a job link or pasted text, compared with the user's resume on file.
+ * Free for users. Matching uses only the job text provided, never a scraped job pool.
+ */
+import { createAdminClient } from "@/lib/supabase/admin";
+import { sendNotification } from "@/lib/notifications";
+import { getCompanyMembers, normalizeCompany } from "@/lib/referrals";
+
+export const ANALYSIS_DAILY_LIMIT = 20;
+const MAX_JOB_TEXT = 12000;
+const MAX_RESUME_TEXT = 12000;
+
+export type FitAnalysis = {
+  company: string;
+  title: string;
+  fitScore: number;
+  strengths: string[];
+  gaps: string[];
+  missingKeywords: string[];
+  resumeTips: string[];
+  referralMessage: string;
+};
+
+/** Blocks non-public hosts so the server cannot be pointed at internal addresses. */
+export function isPublicHttpUrl(raw: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return false;
+  const host = url.hostname.toLowerCase();
+  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) return false;
+  if (/^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host)) return false;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return false;
+  if (host === "::1" || host.startsWith("[")) return false;
+  return true;
+}
+
+/** Fetches a job posting and returns readable text, or null if it cannot be read. */
+export async function fetchJobText(url: string): Promise<string | null> {
+  if (!isPublicHttpUrl(url)) return null;
+  try {
+    const res = await fetch(url, {
+      headers: { "User-Agent": "ProxNetBot/1.0", Accept: "text/html,text/plain" },
+      redirect: "follow",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const text = html
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&amp;/g, "&")
+      .replace(/\s+/g, " ")
+      .trim();
+    return text.length >= 200 ? text.slice(0, MAX_JOB_TEXT) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Calls the AI provider and returns the fit analysis. Throws on provider or parse failure. */
+export async function runFitAnalysis(jobText: string, resumeText: string, candidateName: string): Promise<FitAnalysis> {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) throw new Error("AI is not configured");
+
+  const prompt = `You compare a candidate's resume with one job posting.
+Return ONLY a JSON object with these keys:
+{
+  "company": string (the hiring company name from the posting, "" if unclear),
+  "title": string (the job title),
+  "fitScore": integer 0-100,
+  "strengths": string[] (up to 4 concrete matches between resume and job),
+  "gaps": string[] (up to 4 concrete gaps),
+  "missingKeywords": string[] (up to 8 keywords from the job missing in the resume),
+  "resumeTips": string[] (up to 3 specific edits to tailor this resume to this job),
+  "referralMessage": string (a short, polite message under 500 characters that the candidate can send to an employee at the company asking for a referral. Use the placeholder [Name] for the employee's name and sign off with ${candidateName || "[Your name]"}. Do not invent facts that are not in the resume.)
+}
+
+Job posting:
+${jobText.slice(0, MAX_JOB_TEXT)}
+
+Resume:
+${resumeText.slice(0, MAX_RESUME_TEXT)}`;
+
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({
+      model: process.env.ANTHROPIC_MODEL || "claude-haiku-4-5-20251001",
+      max_tokens: 1500,
+      messages: [{ role: "user", content: prompt }],
+    }),
+  });
+  if (!res.ok) throw new Error(`AI request failed (${res.status})`);
+
+  const data = await res.json();
+  const raw: string = data?.content?.[0]?.text ?? "";
+  const start = raw.indexOf("{");
+  const end = raw.lastIndexOf("}");
+  if (start < 0 || end < 0) throw new Error("AI returned no JSON");
+  const parsed = JSON.parse(raw.slice(start, end + 1));
+
+  const list = (v: unknown, max: number) =>
+    Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim()).slice(0, max) : [];
+
+  return {
+    company: typeof parsed.company === "string" ? parsed.company.trim() : "",
+    title: typeof parsed.title === "string" ? parsed.title.trim() : "",
+    fitScore: Math.max(0, Math.min(100, Math.round(Number(parsed.fitScore) || 0))),
+    strengths: list(parsed.strengths, 4),
+    gaps: list(parsed.gaps, 4),
+    missingKeywords: list(parsed.missingKeywords, 8),
+    resumeTips: list(parsed.resumeTips, 3),
+    referralMessage: typeof parsed.referralMessage === "string" ? parsed.referralMessage.slice(0, 500) : "",
+  };
+}
+
+/**
+ * Called when a professional becomes verified at a company. Tells users who analysed a job
+ * there (and had no insider yet) through push and in-app. Not email.
+ */
+export async function alertAnalysesForNewInsider(company: string, insiderId: string) {
+  const supabase = createAdminClient();
+  const key = normalizeCompany(company);
+  if (!key) return;
+
+  const { data: rows } = await supabase
+    .from("job_analyses")
+    .select("id, user_id, company")
+    .eq("company_key", key)
+    .eq("insider_count", 0)
+    .is("insider_alerted_at", null)
+    .neq("user_id", insiderId)
+    .limit(500);
+  if (!rows || rows.length === 0) return;
+
+  const seekers = new Set(rows.map((r) => r.user_id as string));
+  for (const seekerId of seekers) {
+    await sendNotification(seekerId, {
+      title: `A verified insider is now at ${rows[0].company}`,
+      body: "Request a referral from them now.",
+      url: "/referrals",
+      data: { type: "insider_available", company: rows[0].company },
+    }).catch((err) => console.error("Insider alert failed:", err));
+  }
+
+  await supabase
+    .from("job_analyses")
+    .update({ insider_alerted_at: new Date().toISOString() })
+    .in("id", rows.map((r) => r.id));
+}

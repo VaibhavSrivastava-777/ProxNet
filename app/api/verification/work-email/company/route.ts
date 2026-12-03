@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { setVerifiedCompany } from "@/lib/work-email";
+import { alertAnalysesForNewInsider } from "@/lib/job-analysis";
 
 /** Names the company for a verified professional on a new domain. Allowed once. */
 export async function POST(request: Request) {
@@ -10,5 +11,6 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}));
   const result = await setVerifiedCompany(user.id, body?.company);
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+  await alertAnalysesForNewInsider(result.company, user.id).catch((err) => console.error("Insider alert failed:", err));
   return NextResponse.json({ ok: true, company: result.company, domain: result.domain });
 }
