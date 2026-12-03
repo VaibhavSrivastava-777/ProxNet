@@ -22,6 +22,16 @@ export async function POST(request: Request) {
 
   if (!participant) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
+  // Referral conversations become read-only once the referral is completed or expired.
+  const { data: linkedReferral } = await supabase
+    .from("referral_requests")
+    .select("status")
+    .eq("thread_id", threadId)
+    .maybeSingle();
+  if (linkedReferral && (linkedReferral.status === "completed" || linkedReferral.status === "expired")) {
+    return NextResponse.json({ error: "This referral conversation is closed." }, { status: 403 });
+  }
+
   // Insert message
   const { data: msg, error } = await supabase
     .from("job_messages")
