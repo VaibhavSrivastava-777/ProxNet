@@ -87,6 +87,36 @@ export default function PrivacyPolicyPage() {
             </p>
           </section>
 
+          <section id="resume-data">
+            <h2 className="text-h3 font-bold text-[var(--color-primary)] m-0 mb-3">5. Resume and Job Analysis Data</h2>
+            <p className="m-0 mb-3">
+              The job-fit analysis compares your resume with a job you choose. These are the terms for that data:
+            </p>
+            <ul className="list-disc pl-5 flex flex-col gap-2 m-0">
+              <li>
+                <strong>What we hold:</strong> the resume text on your profile, the job link or description you paste, and the analysis result (fit score, strengths, gaps, keywords, resume tips and message draft). We do not store the job page or the job description text you paste.
+              </li>
+              <li>
+                <strong>Purpose:</strong> only to produce your analysis and to show whether a verified insider works at the company. We do not use your resume to rank you for other members, to build a public profile or for advertising.
+              </li>
+              <li>
+                <strong>Who can see it:</strong> only you. Other members never see your resume or your analysis. Internal reports show company names and counts only.
+              </li>
+              <li>
+                <strong>AI processing:</strong> to produce the analysis, your resume and the job text are sent to our AI provider, Anthropic, and are not used to train models.
+              </li>
+              <li>
+                <strong>Retention:</strong> analysis results are deleted automatically 90 days after they are created. Your resume stays on your profile until you replace or remove it.
+              </li>
+              <li>
+                <strong>Deletion:</strong> you can replace or remove your resume on your profile at any time. Deleting your account deletes your analysis results. For faster removal of a result, contact us using the details below.
+              </li>
+              <li>
+                <strong>Links we read:</strong> we fetch only the public web page at the link you give us. We do not crawl job boards.
+              </li>
+            </ul>
+          </section>
+
           <section className="border-t border-[var(--color-border-light)] pt-6 mt-4">
             <h2 className="text-h3 font-bold text-[var(--color-primary)] m-0 mb-2">Contact Us</h2>
             <p className="m-0">
