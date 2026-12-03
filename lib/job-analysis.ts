@@ -78,7 +78,7 @@ Return ONLY a JSON object with these keys:
   "gaps": string[] (up to 4 concrete gaps),
   "missingKeywords": string[] (up to 8 keywords from the job missing in the resume),
   "resumeTips": string[] (up to 3 specific edits to tailor this resume to this job),
-  "referralMessage": string (a short, polite message under 500 characters that the candidate can send to an employee at the company asking for a referral. Use the placeholder [Name] for the employee's name and sign off with ${candidateName || "[Your name]"}. Do not invent facts that are not in the resume.)
+  "referralMessage": string (a referral request of at most 280 characters, two or three short sentences, polite and specific to this role. Name the role and one strength from the resume. Use the placeholder [Name] for the employee's name and sign off with ${candidateName || "[Your name]"}. Do not invent facts that are not in the resume.)
 }
 
 Job posting:
@@ -116,8 +116,53 @@ ${resumeText.slice(0, MAX_RESUME_TEXT)}`;
     gaps: list(parsed.gaps, 4),
     missingKeywords: list(parsed.missingKeywords, 8),
     resumeTips: list(parsed.resumeTips, 3),
-    referralMessage: typeof parsed.referralMessage === "string" ? parsed.referralMessage.slice(0, 500) : "",
+    referralMessage: await keepMessageShort(typeof parsed.referralMessage === "string" ? parsed.referralMessage.trim() : "", apiKey),
   };
+}
+
+const MESSAGE_LIMIT = 300;
+
+/**
+ * Keeps the referral message short without cutting it mid-sentence.
+ * If it is still too long, the model rewrites it to fit. Only as a last resort is it trimmed at a sentence boundary.
+ */
+async function keepMessageShort(message: string, apiKey: string): Promise<string> {
+  if (message.length <= MESSAGE_LIMIT) return message;
+
+  try {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({
+        model: process.env.ANTHROPIC_MODEL || "claude-haiku-4-5-20251001",
+        max_tokens: 300,
+        messages: [
+          {
+            role: "user",
+            content: `Rewrite this referral request so it is at most ${MESSAGE_LIMIT} characters. Keep the [Name] placeholder and the sign-off. Keep it polite and specific, two or three short sentences. Return only the rewritten message.
+
+${message}`,
+          },
+        ],
+      }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const rewritten: string = (data?.content?.[0]?.text ?? "").trim();
+      if (rewritten && rewritten.length <= MESSAGE_LIMIT) return rewritten;
+    }
+  } catch (err) {
+    console.error("Referral message shortening failed:", err);
+  }
+
+  // Last resort: keep whole sentences only.
+  const sentences = message.match(/[^.!?]+[.!?]+/g) ?? [];
+  let out = "";
+  for (const sentence of sentences) {
+    if ((out + sentence).trim().length > MESSAGE_LIMIT) break;
+    out += sentence;
+  }
+  return out.trim() || message.slice(0, MESSAGE_LIMIT);
 }
 
 /**
