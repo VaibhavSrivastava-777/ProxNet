@@ -6,7 +6,7 @@ import { WorkEmailVerification } from "@/components/verification/WorkEmailVerifi
 import { VerificationBadge } from "@/components/verification/VerificationBadge";
 import { ReferralSearch } from "@/components/referrals/ReferralSearch";
 
-type Company = { key: string; name: string; count: number; logoUrl: string | null };
+type Company = { key: string; name: string; count: number; verifiedCount: number; logoUrl: string | null };
 type Giver = { id: string; name: string; title: string | null; photo: string | null; verified: boolean };
 type Person = {
   id: string;
@@ -47,6 +47,8 @@ export function ReferralHub() {
   // Lives here (not in FindReferral) so switching tabs does not reload it.
   const [companies, setCompanies] = useState<Company[] | null>(null);
   const [selectedCompany, setSelectedCompany] = useState<Company | null>(null);
+  // On by default: only verified professionals are shown in Find a referral.
+  const [verifiedOnly, setVerifiedOnly] = useState(true);
 
   const loadHub = useCallback(async () => {
     const res = await fetch("/api/referrals", { cache: "no-store" });
@@ -91,15 +93,15 @@ export function ReferralHub() {
   const pendingIncoming = incoming.filter((r) => r.status === "requested").length;
 
   return (
-    <div className="flex flex-col gap-5">
-      <header className="flex items-center justify-between">
-        <div>
-          <h1 className="text-h2 m-0">Referrals</h1>
-          <p className="text-caption m-0">
+    <div className="flex flex-col gap-4 sm:gap-5">
+      <header className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-h2 m-0 max-sm:text-lg">Referrals</h1>
+          <p className="text-caption m-0 max-sm:hidden">
             Ask a professional at your target company. You pay 1 credit only when they accept.
           </p>
         </div>
-        <div className="text-right text-sm font-bold text-[var(--color-primary)]">
+        <div className="shrink-0 rounded-full bg-[var(--color-primary-subtle)] px-3 py-1 text-sm font-bold text-[var(--color-primary)]">
           {hub ? `${hub.balance} credits` : ""}
         </div>
       </header>
@@ -113,25 +115,27 @@ export function ReferralHub() {
       <WorkEmailVerification />
 
       <nav
-        className="flex gap-1.5 overflow-x-auto border-b border-[var(--color-border-light)] pb-2"
+        className="sticky top-0 z-10 -mx-4 bg-[var(--color-bg)] px-4 pb-2 pt-1 sm:static sm:mx-0 sm:bg-transparent sm:p-0 sm:border-b sm:border-[var(--color-border-light)] sm:pb-2"
         aria-label="Referral sections"
       >
-        <TabButton active={tab === "find"} onClick={() => setTab("find")} icon={<SearchIcon />}>
-          <span className="hidden sm:inline">Find a referral</span>
-          <span className="sm:hidden">Find</span>
-        </TabButton>
-        <TabButton active={tab === "incoming"} onClick={() => setTab("incoming")} icon={<InboxIcon />}>
-          <span className="hidden sm:inline">Requests for me</span>
-          <span className="sm:hidden">For me</span>
-          {pendingIncoming > 0 && (
-            <span className="rounded-full bg-[var(--color-accent)] px-1.5 text-[11px] font-bold leading-4 text-white">
-              {pendingIncoming}
-            </span>
-          )}
-        </TabButton>
-        <TabButton active={tab === "mine"} onClick={() => setTab("mine")} icon={<SendIcon />}>
-          My requests
-        </TabButton>
+        <div className="flex gap-1 rounded-xl bg-[var(--color-surface-hover)] p-1 sm:gap-1.5 sm:rounded-none sm:bg-transparent sm:p-0">
+          <TabButton active={tab === "find"} onClick={() => setTab("find")} icon={<SearchIcon />}>
+            <span className="hidden sm:inline">Find a referral</span>
+            <span className="sm:hidden">Find</span>
+          </TabButton>
+          <TabButton active={tab === "incoming"} onClick={() => setTab("incoming")} icon={<InboxIcon />}>
+            <span className="hidden sm:inline">Requests for me</span>
+            <span className="sm:hidden">For me</span>
+            {pendingIncoming > 0 && (
+              <span className="rounded-full bg-[var(--color-accent)] px-1.5 text-[11px] font-bold leading-4 text-white">
+                {pendingIncoming}
+              </span>
+            )}
+          </TabButton>
+          <TabButton active={tab === "mine"} onClick={() => setTab("mine")} icon={<SendIcon />}>
+            My requests
+          </TabButton>
+        </div>
       </nav>
 
       {notice && (
@@ -155,6 +159,8 @@ export function ReferralHub() {
           companies={companies}
           selected={selectedCompany}
           onSelect={setSelectedCompany}
+          verifiedOnly={verifiedOnly}
+          onVerifiedOnlyChange={setVerifiedOnly}
           onRequest={(giverId) =>
             act(giverId, "/api/referrals", { giverId }, "Request sent. You'll be charged 1 credit only if they accept.")
           }
@@ -203,9 +209,9 @@ function TabButton({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold transition-colors sm:px-4 ${
+      className={`flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2 text-sm font-semibold transition-all active:scale-[0.97] sm:flex-none sm:rounded-full sm:px-4 sm:py-1.5 ${
         active
-          ? "bg-[var(--color-primary)] text-[var(--color-text-inverse)]"
+          ? "bg-[var(--color-primary)] text-[var(--color-text-inverse)] shadow-sm sm:bg-[var(--color-primary)]"
           : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]"
       }`}
     >
@@ -255,24 +261,54 @@ function SendIcon() {
 type FindProps = React.ComponentProps<typeof CompanyBrowse>;
 
 /** Search bar (companies and designations) above the company browser. */
-function FindReferral(props: FindProps) {
+function FindReferral(props: FindProps & { verifiedOnly: boolean; onVerifiedOnlyChange: (v: boolean) => void }) {
   const [query, setQuery] = useState("");
   const searching = query.trim().length >= 2;
   return (
-    <div className="flex flex-col gap-4">
-      <ReferralSearch
-        query={query}
-        onQueryChange={setQuery}
-        balance={props.balance}
-        canRequest={props.canRequest}
-        busyId={props.busyId}
-        onRequest={props.onRequest}
-        onOpenCompany={(c) => {
-          setQuery("");
-          props.onSelect(c);
-        }}
-      />
+    <div className="flex flex-col gap-3 sm:gap-4">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <ReferralSearch
+            query={query}
+            onQueryChange={setQuery}
+            verifiedOnly={props.verifiedOnly}
+            balance={props.balance}
+            canRequest={props.canRequest}
+            busyId={props.busyId}
+            onRequest={props.onRequest}
+            onOpenCompany={(c) => {
+              setQuery("");
+              props.onSelect(c);
+            }}
+          />
+        </div>
+      </div>
+      <VerifiedToggle checked={props.verifiedOnly} onChange={props.onVerifiedOnlyChange} />
       {!searching && <CompanyBrowse {...props} />}
+    </div>
+  );
+}
+
+/** Switch that limits results to verified professionals. */
+function VerifiedToggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[var(--color-surface)] px-4 py-2.5 shadow-[var(--shadow-card)]">
+      <div className="min-w-0">
+        <div id="verified-only-label" className="text-sm font-semibold">Verified only</div>
+        <div className="text-xs text-[var(--color-text-secondary)] max-sm:hidden">
+          Hide professionals who have not verified their work email.
+        </div>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-labelledby="verified-only-label"
+        onClick={() => onChange(!checked)}
+        className={`toggle-track shrink-0 ${checked ? "active" : ""}`}
+      >
+        <span className="toggle-thumb" />
+      </button>
     </div>
   );
 }
@@ -285,6 +321,7 @@ function CompanyBrowse({
   selected,
   onSelect,
   onRequest,
+  verifiedOnly,
 }: {
   balance: number;
   canRequest: boolean;
@@ -293,9 +330,11 @@ function CompanyBrowse({
   selected: Company | null;
   onSelect: (company: Company | null) => void;
   onRequest: (giverId: string) => Promise<unknown>;
+  verifiedOnly: boolean;
 }) {
   const setSelected = onSelect;
   const [givers, setGivers] = useState<Giver[] | null>(null);
+  const visibleGivers = (givers ?? []).filter((g) => !verifiedOnly || g.verified);
 
   useEffect(() => {
     if (!selected) return;
@@ -308,26 +347,34 @@ function CompanyBrowse({
 
   if (!selected) {
     if (companies === null) return <p className="text-sm text-[var(--color-text-secondary)]">Loading companies…</p>;
-    if (companies.length === 0) {
-      return <p className="text-sm text-[var(--color-text-secondary)]">No companies yet. Check back soon.</p>;
+    const visible = verifiedOnly ? companies.filter((c) => c.verifiedCount > 0) : companies;
+    if (visible.length === 0) {
+      return (
+        <p className="text-sm text-[var(--color-text-secondary)]">
+          {verifiedOnly ? "No verified professionals yet. Turn off “Verified only” to see everyone." : "No companies yet. Check back soon."}
+        </p>
+      );
     }
     return (
-      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 list-none p-0 m-0">
-        {companies.map((c) => (
-          <li key={c.key}>
-            <button
-              type="button"
-              onClick={() => setSelected(c)}
-              className="card flex w-full flex-col items-center gap-2 p-4 text-center cursor-pointer"
-            >
-              <CompanyLogo name={c.name} logoUrl={c.logoUrl} />
-              <span className="text-sm font-semibold">{c.name}</span>
-              <span className="text-xs text-[var(--color-text-secondary)]">
-                {c.count} {c.count === 1 ? "professional" : "professionals"}
-              </span>
-            </button>
-          </li>
-        ))}
+      <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 list-none p-0 m-0">
+        {visible.map((c) => {
+          const shown = verifiedOnly ? c.verifiedCount : c.count;
+          return (
+            <li key={c.key}>
+              <button
+                type="button"
+                onClick={() => setSelected(c)}
+                className="card flex w-full flex-col items-center gap-1.5 p-3 text-center cursor-pointer active:scale-[0.98] transition-transform sm:gap-2 sm:p-4"
+              >
+                <CompanyLogo name={c.name} logoUrl={c.logoUrl} />
+                <span className="text-sm font-semibold break-words w-full">{c.name}</span>
+                <span className="text-xs text-[var(--color-text-secondary)]">
+                  {shown} {verifiedOnly ? "verified" : shown === 1 ? "professional" : "professionals"}
+                </span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
     );
   }
@@ -354,12 +401,15 @@ function CompanyBrowse({
       {givers !== null && givers.length === 0 && (
         <p className="text-sm text-[var(--color-text-secondary)]">No one from {selected.name} has joined yet.</p>
       )}
+      {givers !== null && givers.length > 0 && visibleGivers.length === 0 && (
+        <p className="text-sm text-[var(--color-text-secondary)]">No verified professionals at {selected.name} yet.</p>
+      )}
 
-      <ul className="flex flex-col gap-3 list-none p-0 m-0">
-        {(givers ?? []).map((g) => {
+      <ul className="flex flex-col list-none p-0 m-0 overflow-hidden rounded-[var(--radius-lg)] bg-[var(--color-surface)] shadow-[var(--shadow-card)] divide-y divide-[var(--color-border-light)]">
+        {visibleGivers.map((g) => {
           const cannotAfford = balance < 1;
           return (
-            <li key={g.id} className="card flex items-center justify-between gap-3 p-4">
+            <li key={g.id} className="flex items-center justify-between gap-3 px-4 py-3">
               <div className="flex items-center gap-3 min-w-0">
                 <Avatar name={g.name} photo={g.photo} />
                 <div className="min-w-0">
@@ -367,7 +417,7 @@ function CompanyBrowse({
                     <span className="font-semibold break-words">{g.name}</span>
                     <VerificationBadge verified={g.verified} />
                   </div>
-                  <div className="text-xs text-[var(--color-text-secondary)] break-words">{g.title || "Professional"}</div>
+                  <div className="text-sm break-words">{g.title || "Professional"}</div>
                 </div>
               </div>
               <button
@@ -428,7 +478,7 @@ function RequestList({
         const otherName = other?.full_name || "A professional";
         const busy = busyId === r.id;
         return (
-          <li key={r.id} className="card flex flex-col gap-3 p-4">
+          <li key={r.id} className="card flex flex-col gap-3 p-3 sm:p-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
