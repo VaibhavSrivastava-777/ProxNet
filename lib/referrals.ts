@@ -52,13 +52,18 @@ export async function getCompanyDirectory() {
     .limit(10000);
   if (error) throw error;
 
-  const counts = new Map<string, { name: string; count: number }>();
+  const counts = new Map<string, { name: string; count: number; verifiedCount: number }>();
   for (const u of users ?? []) {
     const key = normalizeCompany(u.company);
     if (!key) continue;
+    const verified = u.work_email_verified_at ? 1 : 0;
     const existing = counts.get(key);
-    if (existing) existing.count += 1;
-    else counts.set(key, { name: (u.company ?? "").trim(), count: 1 });
+    if (existing) {
+      existing.count += 1;
+      existing.verifiedCount += verified;
+    } else {
+      counts.set(key, { name: (u.company ?? "").trim(), count: 1, verifiedCount: verified });
+    }
   }
 
   const { data: logos } = await supabase.from("companies").select("name_key, name, logo_url");
@@ -69,6 +74,7 @@ export async function getCompanyDirectory() {
       key,
       name: v.name,
       count: v.count,
+      verifiedCount: v.verifiedCount,
       logoUrl: logoByKey.get(key) ?? null,
     }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));

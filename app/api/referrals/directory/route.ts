@@ -13,7 +13,13 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const directory = await getCompanyDirectory();
-  const companies = directory.map((c) => ({ key: c.key, name: c.name, count: c.count, logoUrl: c.logoUrl }));
+  const companies = directory.map((c) => ({
+    key: c.key,
+    name: c.name,
+    count: c.count,
+    verifiedCount: c.verifiedCount,
+    logoUrl: c.logoUrl,
+  }));
 
   const supabase = createAdminClient();
   const { data } = await supabase
