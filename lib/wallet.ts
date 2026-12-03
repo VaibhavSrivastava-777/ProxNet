@@ -5,22 +5,11 @@
  */
 import { createAdminClient } from "@/lib/supabase/admin";
 
-export type CreditReason =
-  | "push_notifications_enabled"
-  | "shared_job_opportunity"
-  | "responded_referral_ask"
-  | "answered_career_question"
-  | "profile_100_percent"
-  | "onboarding_bounty"
-  | "referral_completed";
+/** Credits are earned only through referrals. */
+export type CreditReason = "referral_completed" | "responded_referral_ask";
 
 export const CREDIT_REWARDS: Record<CreditReason, { amount: number; label: string }> = {
-  push_notifications_enabled: { amount: 5, label: "Enabling Notifications" },
-  shared_job_opportunity: { amount: 5, label: "Sharing a Job Opportunity" },
-  responded_referral_ask: { amount: 3, label: "Responding to a Referral Ask" },
-  answered_career_question: { amount: 3, label: "Answering a Career Question" },
-  profile_100_percent: { amount: 5, label: "Completing 100% of Profile" },
-  onboarding_bounty: { amount: 10, label: "Onboarding Pioneer Professional" },
+  responded_referral_ask: { amount: 1, label: "Responding to a Referral Ask" },
   referral_completed: { amount: 1, label: "Referral Delivered" },
 };
 
@@ -79,25 +68,7 @@ export async function awardWalletCredits(
   const rewardedActions = profileDigest.rewarded_actions || [];
 
   // 2. Check deduplication
-  if (reason === "push_notifications_enabled") {
-    if (profileDigest.push_reward_claimed || rewardedActions.includes("push_notifications_enabled")) {
-      return {
-        success: false,
-        creditsAwarded: 0,
-        newBalance: currentWallet,
-        message: "Push reward already claimed",
-      };
-    }
-  } else if (reason === "profile_100_percent") {
-    if (profileDigest.profile_100_reward_claimed || rewardedActions.includes("profile_100_percent")) {
-      return {
-        success: false,
-        creditsAwarded: 0,
-        newBalance: currentWallet,
-        message: "Profile completion reward already claimed",
-      };
-    }
-  } else if (referenceId) {
+  if (referenceId) {
     const actionKey = `${reason}:${referenceId}`;
     if (rewardedActions.includes(actionKey)) {
       return {
@@ -119,12 +90,6 @@ export async function awardWalletCredits(
   const updatedDigest = {
     ...profileDigest,
     rewarded_actions: newRewardedActions,
-    ...(reason === "push_notifications_enabled"
-      ? { push_reward_claimed: true, push_reward_claimed_at: new Date().toISOString() }
-      : {}),
-    ...(reason === "profile_100_percent"
-      ? { profile_100_reward_claimed: true, profile_100_reward_claimed_at: new Date().toISOString() }
-      : {}),
     last_reward_at: new Date().toISOString(),
   };
 
@@ -303,81 +268,3 @@ export async function transferCredits(
     message: `Transferred ${amount} credits successfully`,
   };
 }
-
-export interface PioneerBountyResult {
-  awarded: boolean;
-  inviterId?: string;
-  companyName?: string;
-  newBalance?: number;
-  message?: string;
-}
-
-/**
- * Checks if the user is the first professional on ProxNet from their company.
- * If so, awards the +10 Pioneer Bounty to the member who invited them.
- */
-export async function checkAndAwardPioneerBounty(
-  newUserId: string,
-  company: string
-): Promise<PioneerBountyResult> {
-  const cleanCompany = company?.trim();
-  if (!cleanCompany) return { awarded: false, message: "No company specified" };
-
-  const supabase = createAdminClient();
-
-  // 1. Fetch user to verify they were invited by someone
-  const { data: user, error: userError } = await supabase
-    .from("users")
-    .select("id, invited_by, full_name")
-    .eq("id", newUserId)
-    .single();
-
-  if (userError || !user || !user.invited_by) {
-    return { awarded: false, message: "User not invited by anyone" };
-  }
-
-  // 2. Check if ANY other user on ProxNet already belongs to this company (case-insensitive)
-  const { count: otherCount } = await supabase
-    .from("users")
-    .select("id", { count: "exact", head: true })
-    .ilike("company", cleanCompany)
-    .neq("id", newUserId);
-
-  if (otherCount && otherCount > 0) {
-    return { awarded: false, message: "Company already has professionals on ProxNet" };
-  }
-
-  // 3. Award +10 credits to the inviter
-  const actionRef = `${cleanCompany.toLowerCase()}`;
-  const awardResult = await awardWalletCredits(user.invited_by, "onboarding_bounty", actionRef);
-
-  if (!awardResult.success) {
-    return { awarded: false, message: awardResult.message };
-  }
-
-  // 4. Send celebratory notification to inviter
-  try {
-    const { sendNotification } = await import("@/lib/notifications");
-    await sendNotification(user.invited_by, {
-      title: "🏆 Pioneer Bounty Earned!",
-      body: `You earned +10 credits! ${user.full_name || "A professional"} joined as the first person from ${cleanCompany} on ProxNet.`,
-      url: "/grow",
-      data: {
-        type: "pioneer_bounty",
-        company: cleanCompany,
-        credits: 10,
-      },
-    });
-  } catch (err) {
-    console.error("Failed to notify inviter of pioneer bounty:", err);
-  }
-
-  return {
-    awarded: true,
-    inviterId: user.invited_by,
-    companyName: cleanCompany,
-    newBalance: awardResult.newBalance,
-    message: `+10 Pioneer Bounty awarded for onboarding first ${cleanCompany} professional!`,
-  };
-}
-

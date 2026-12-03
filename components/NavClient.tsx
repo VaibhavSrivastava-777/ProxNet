@@ -350,7 +350,7 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
             setTimeout(() => {
               triggerToast({
                 title: "⚡ Low Wallet Balance",
-                body: `You have ${balance} credit${balance === 1 ? "" : "s"} left. Enable notifications or share opportunities to earn more!`,
+                body: `You have ${balance} credit${balance === 1 ? "" : "s"} left. Give referrals to earn more!`,
                 url: "/profile",
               });
             }, 1200);

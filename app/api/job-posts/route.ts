@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notifyUsersWithin2km } from "@/lib/notifications";
-import { awardWalletCredits } from "@/lib/wallet";
 import { validateJobPost } from "@/lib/job-posts/validation";
 
 export async function GET(request: Request) {
@@ -147,13 +146,5 @@ export async function POST(request: Request) {
     }).catch(err => console.error("2km notification error for job post:", err));
   }
 
-  // Award wallet credits for sharing a job opportunity
-  const creditReward = await awardWalletCredits(user.id, "shared_job_opportunity", jobPost.id);
-
-  return NextResponse.json({
-    jobPost,
-    creditsAwarded: creditReward.creditsAwarded,
-    newBalance: creditReward.newBalance,
-    rewardMessage: creditReward.message,
-  });
+  return NextResponse.json({ jobPost });
 }
