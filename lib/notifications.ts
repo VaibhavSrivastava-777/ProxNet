@@ -2,6 +2,7 @@
 import { fcmMessaging } from "./firebase-admin";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { deduplicateNotifications, getNotificationDeduplicationKey } from "./notification-deduplication";
+import { isReferralEmailType } from "./email-policy";
 
 /**
  * Frames FCM notification title and body into concise, complete sentences
@@ -246,35 +247,9 @@ export async function sendNotification(
       data?.forceEmail === true ||
       (Array.isArray(data?.jobIds) && data.jobIds.length > 1);
 
-    // Other priority interaction events
-    const isPriorityNotification =
-      isDetailedNotification ||
-      notifType === "profile_reminder" ||
-      notifType === "complete_profile" ||
-      notifType === "enable_notifications" ||
-      notifType === "push_enable_reminder" ||
-      notifType === "chat_starter_reminder" ||
-      notifType === "starter_reminder" ||
-      notifType.startsWith("daily_engagement") ||
-      notifType.startsWith("event_") ||
-      notifType === "referral_network_nudge" ||
-      notifType === "referral_request" ||
-      notifType === "job_referral_request" ||
-      notifType.includes("referral") ||
-      notifType === "new_question" ||
-      notifType === "direct_question" ||
-      notifType === "beacon_join" ||
-      notifType === "beacon_broadcast" ||
-      notifType === "colleague_message" ||
-      notifType === "chat_message" ||
-      notifType === "job_post_nearby" ||
-      notifType.includes("hiring") ||
-      notifType.includes("looking");
-
-    // 1. Fallback: if 0 devices received FCM (or user has no FCM tokens), ALWAYS fall back to Resend email
-    // 2. Detailed / Priority notifications: ALWAYS sent via Resend in addition to FCM
     const isFallback = !hasSuccessfulFcm;
-    const shouldSendEmail = isFallback || isDetailedNotification || isPriorityNotification;
+    // Email is referrals-only. Other types still go out as push/in-app.
+    const shouldSendEmail = isReferralEmailType(notifType);
 
     if (shouldSendEmail) {
       let { data: user, error: uError } = await supabase
