@@ -11,8 +11,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   const { link } = await request.json().catch(() => ({}));
   const cleanLink = typeof link === "string" ? link.trim() : "";
-  if (!cleanLink || cleanLink.length > 500) {
-    return NextResponse.json({ error: "Paste the referral link or code (max 500 characters)" }, { status: 400 });
+  // Must be a secure link to a referral page, or a referral code (letters, digits, - and _).
+  const isSecureLink = (() => {
+    try {
+      return new URL(cleanLink).protocol === "https:" && cleanLink.length <= 500;
+    } catch {
+      return false;
+    }
+  })();
+  const isCode = /^[A-Za-z0-9_-]{6,40}$/.test(cleanLink);
+  if (!isSecureLink && !isCode) {
+    return NextResponse.json(
+      { error: "Paste a https:// referral link or the referral code (6–40 letters, digits, - or _)." },
+      { status: 400 }
+    );
   }
 
   const supabase = createAdminClient();

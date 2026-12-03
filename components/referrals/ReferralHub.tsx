@@ -20,7 +20,7 @@ type Req = {
   seeker_id: string;
   giver_id: string;
   company: string;
-  status: "requested" | "declined" | "accepted" | "referral_posted" | "completed";
+  status: "requested" | "declined" | "accepted" | "referral_posted" | "completed" | "expired";
   thread_id: string | null;
   referral_link: string | null;
   created_at: string;
@@ -37,6 +37,7 @@ const STATUS_TEXT: Record<Req["status"], string> = {
   accepted: "Accepted. Chat is open.",
   referral_posted: "Referral posted. Confirm once you have it.",
   completed: "Completed",
+  expired: "Expired. Credit refunded.",
 };
 
 export function ReferralHub() {
@@ -89,7 +90,9 @@ export function ReferralHub() {
     [loadHub]
   );
 
-  const incoming = (hub?.asGiver ?? []).filter((r) => r.status !== "declined" && r.status !== "completed");
+  const incoming = (hub?.asGiver ?? []).filter(
+    (r) => r.status !== "declined" && r.status !== "completed" && r.status !== "expired"
+  );
   const pendingIncoming = incoming.filter((r) => r.status === "requested").length;
 
   return (

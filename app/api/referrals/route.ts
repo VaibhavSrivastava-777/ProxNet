@@ -101,6 +101,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "You already have an open request with this professional" }, { status: 409 });
   }
 
+  // One accepted referral per company (the database also enforces this on accept).
+  const { data: settled } = await supabase
+    .from("referral_requests")
+    .select("id")
+    .eq("seeker_id", user.id)
+    .ilike("company", giver.company.trim())
+    .in("status", ["accepted", "referral_posted", "completed"])
+    .limit(1);
+  if (settled && settled.length > 0) {
+    return NextResponse.json(
+      { error: `You already have a referral at ${giver.company.trim()}. Only one is allowed per company.` },
+      { status: 409 }
+    );
+  }
+
   const { data: created, error } = await supabase
     .from("referral_requests")
     .insert({ seeker_id: user.id, giver_id: giverId, company: giver.company.trim() })

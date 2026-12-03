@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { deductWalletCredits } from "@/lib/wallet";
 import { REFERRAL_CREDIT_COST, createReferralThread, notify } from "@/lib/referrals";
 
 /**
  * Giver accepts. The seeker is charged here, not when they asked.
- * Order: claim the request -> charge the seeker -> open the chat.
+ * Order: claim the request (DB allows one accepted referral per seeker per company)
+ * -> spend the seeker's credit atomically -> open the chat.
  */
 export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
@@ -32,30 +32,33 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ error: "Verify your work email before accepting referral requests." }, { status: 403 });
   }
 
-  const { data: seeker } = await supabase.from("users").select("wallet").eq("id", req.seeker_id).single();
-  if ((seeker?.wallet ?? 0) < REFERRAL_CREDIT_COST) {
-    return NextResponse.json(
-      { error: "The seeker does not have enough credits for this referral." },
-      { status: 402 }
-    );
-  }
-
-  // Claim atomically so two accepts cannot both succeed.
-  const { data: claimed } = await supabase
+  // Claim atomically. The unique index rejects a second accepted referral for this seeker at this company.
+  const { data: claimed, error: claimErr } = await supabase
     .from("referral_requests")
     .update({ status: "accepted", accepted_at: new Date().toISOString() })
     .eq("id", req.id)
     .eq("status", "requested")
     .select("id")
     .maybeSingle();
+  if (claimErr?.code === "23505") {
+    return NextResponse.json({ error: "This seeker already has a referral at this company." }, { status: 409 });
+  }
+  if (claimErr) return NextResponse.json({ error: claimErr.message }, { status: 500 });
   if (!claimed) {
     return NextResponse.json({ error: "This request is no longer open" }, { status: 409 });
   }
 
-  const charge = await deductWalletCredits(req.seeker_id, "referral_request_cost", req.id, REFERRAL_CREDIT_COST);
-  if (!charge.success) {
-    await supabase.from("referral_requests").update({ status: "requested", accepted_at: null }).eq("id", req.id);
-    return NextResponse.json({ error: "Could not charge the seeker. Please try again." }, { status: 500 });
+  const revertClaim = () =>
+    supabase.from("referral_requests").update({ status: "requested", accepted_at: null }).eq("id", req.id);
+
+  // Spend atomically: returns nothing if the seeker's balance is below the cost.
+  const { data: spent, error: spendErr } = await supabase.rpc("spend_wallet_credits", {
+    p_user_id: req.seeker_id,
+    p_amount: REFERRAL_CREDIT_COST,
+  });
+  if (spendErr || spent === null || spent === undefined) {
+    await revertClaim();
+    return NextResponse.json({ error: "The seeker does not have enough credits for this referral." }, { status: 402 });
   }
 
   let threadId: string;
@@ -68,9 +71,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   } catch (err) {
     console.error("Failed to create referral thread:", err);
     // Undo the claim and refund the charge so the seeker is not left out of pocket.
-    await supabase.from("referral_requests").update({ status: "requested", accepted_at: null }).eq("id", req.id);
-    const { data: current } = await supabase.from("users").select("wallet").eq("id", req.seeker_id).single();
-    await supabase.from("users").update({ wallet: (current?.wallet ?? 0) + REFERRAL_CREDIT_COST }).eq("id", req.seeker_id);
+    await revertClaim();
+    await supabase.rpc("add_wallet_credits", { p_user_id: req.seeker_id, p_amount: REFERRAL_CREDIT_COST });
     return NextResponse.json({ error: "Could not open the chat. Please try again." }, { status: 500 });
   }
 
