@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { awardPoints } from "@/lib/award-points";
-import { awardWalletCredits } from "@/lib/wallet";
 import { notifyUsersWithin2km } from "@/lib/notifications";
 import { validateJobPost } from "@/lib/job-posts/validation";
 
@@ -264,15 +263,7 @@ export async function POST(request: Request) {
     console.error("AI Matchmaking failed:", e);
   }
 
-  // Award wallet credits for sharing a job opportunity
-  const creditReward = await awardWalletCredits(user.id, "shared_job_opportunity", data.id);
-
-  return NextResponse.json({
-    post: data,
-    creditsAwarded: creditReward.creditsAwarded,
-    newBalance: creditReward.newBalance,
-    rewardMessage: creditReward.message,
-  });
+  return NextResponse.json({ post: data });
 }
 
 export async function PATCH(request: Request) {

@@ -6,7 +6,6 @@ import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { normalizeLinkedInUrl } from "@/lib/linkedin/normalize-url";
 import { isProfileIncomplete, calculateProfileCompleteness } from "@/lib/profile-validation";
 import { initiateWelcomeMessage } from "@/lib/ai-chat";
-import { awardWalletCredits, checkAndAwardPioneerBounty } from "@/lib/wallet";
 import { reverseGeocodeGoogle as reverseGeocode } from "@/lib/geocode";
 
 async function reverseGeocodeNominatim(lat: number, lng: number): Promise<string | null> {
@@ -223,26 +222,6 @@ export async function PATCH(request: Request) {
     });
   }
 
-  // Check for 100% profile completeness reward
-  let completionReward = null;
-  const completeness = calculateProfileCompleteness(responseData);
-  if (completeness === 100) {
-    completionReward = await awardWalletCredits(user.id, "profile_100_percent").catch(err => {
-      console.error("Failed to award profile 100% credits:", err);
-      return null;
-    });
-    if (completionReward?.success) {
-      responseData.wallet = completionReward.newBalance;
-    }
-  }
-
-  // Check for Pioneer Onboarding Bounty if company was set/updated and user was invited
-  if (body.company && body.company.trim() && currentUser?.invited_by) {
-    checkAndAwardPioneerBounty(user.id, body.company.trim()).catch(err => {
-      console.error("Failed to check pioneer bounty on profile update:", err);
-    });
-  }
-
   // Auto-seed company into company_ats_config if pioneer company
   if (body.company && body.company.trim()) {
     const rawCompany = body.company.trim();
@@ -278,9 +257,10 @@ export async function PATCH(request: Request) {
     })().catch(() => {});
   }
 
+  const completeness = calculateProfileCompleteness(responseData);
+
   return NextResponse.json({
     ...responseData,
     completeness,
-    completion_reward: completionReward,
   });
 }

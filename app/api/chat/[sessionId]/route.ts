@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendNotification } from "@/lib/notifications";
-import { awardWalletCredits } from "@/lib/wallet";
 
 async function assertParticipant(sessionId: string, userId: string) {
   const supabase = createAdminClient();
@@ -159,7 +158,6 @@ export async function POST(
           .eq("question_id", sessionData.question_id)
           .eq("professional_id", user.id);
 
-        await awardWalletCredits(user.id, "answered_career_question", sessionData.question_id);
       }
     }
   } catch (err) {
