@@ -14,15 +14,23 @@ export const FIT_FLOOR = 0.25; // similarity at or below this is 0%
 export const FIT_CEILING = 0.65; // similarity at or above this is 99%
 export const MIN_FIT_PERCENT = 60; // candidates below this are hidden (PRD B2 default)
 
-/** Embeds the role title with the same model as profile embeddings. Returns null if unavailable. */
-export async function embedRole(roleTitle: string): Promise<number[] | null> {
+export const MAX_ROLE_TEXT = 4000;
+
+/** Builds the text to embed: the role title, then the job description when there is one. */
+export function buildRoleText(title: string, description?: string | null): string {
+  const desc = (description ?? "").trim();
+  return desc ? `${title}\n\n${desc}`.slice(0, MAX_ROLE_TEXT) : title.slice(0, MAX_ROLE_TEXT);
+}
+
+/** Embeds role text with the same model as profile embeddings. Returns null if unavailable. */
+export async function embedRole(roleText: string): Promise<number[] | null> {
   const key = process.env.OPENAI_API_KEY;
   if (!key) return null;
   try {
     const res = await fetch("https://api.openai.com/v1/embeddings", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ input: `Role: ${roleTitle}`.slice(0, 8000), model: "text-embedding-3-small" }),
+      body: JSON.stringify({ input: `Role: ${roleText}`.slice(0, 8000), model: "text-embedding-3-small" }),
     });
     if (!res.ok) return null;
     const json = await res.json();
@@ -48,10 +56,10 @@ export function fitForCandidate(roleEmbedding: number[] | null, candidateEmbeddi
   return similarityToPercent(cosineSimilarity(roleEmbedding, vec));
 }
 
-/** Skill tags that appear in the role title (case-insensitive), at most three. */
-export function strengthsFor(roleTitle: string, tags: unknown): string[] {
+/** Skill tags that appear in the role text (title and description), case-insensitive, at most three. */
+export function strengthsFor(roleText: string, tags: unknown): string[] {
   if (!Array.isArray(tags)) return [];
-  const role = roleTitle.toLowerCase();
+  const role = roleText.toLowerCase();
   return tags
     .filter((t): t is string => typeof t === "string" && t.trim().length > 1)
     .filter((t) => role.includes(t.trim().toLowerCase()))

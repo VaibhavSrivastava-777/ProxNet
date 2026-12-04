@@ -3,25 +3,46 @@ import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { normalizeCompany, OFFER_EXPIRY_DAYS } from "@/lib/referrals";
 import {
+  buildRoleText,
   embedRole,
   fitForCandidate,
+  MAX_ROLE_TEXT,
   MIN_FIT_PERCENT,
   strengthsFor,
 } from "@/lib/referrals-fit";
+import { escapeLike } from "@/lib/supabase/escape-like";
 
 const MAX_CANDIDATES = 50;
 // Candidates scored per request. Each profile embedding is 1,536 numbers, so this also bounds response work.
 const MAX_SCORED = 200;
 
 /**
- * Anonymous candidates for a verified giver (PRD v2, B2).
+ * Anonymous candidates for a verified giver (PRD v2, B2), ranked by fit to a role.
+ *
+ * Body:
+ *   role        required, the role title (2 to 80 characters)
+ *   jobId       optional, one of the giver's company's open roles (scraped_jobs). Its description is used.
+ *   description optional, a pasted job description, used when no jobId is given
+ *
  * Only seekers who turned on "Open to referrals" are listed. Each card has no name, photo or employer.
  * Anyone at the giver's own company is excluded here, on the server, so the rule cannot be bypassed in the UI.
  */
-export async function GET(request: Request) {
+export async function POST(request: Request) {
   await connection();
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const body = await request.json().catch(() => ({}));
+  let roleTitle = typeof body.role === "string" ? body.role.trim() : "";
+  const jobId = typeof body.jobId === "string" ? body.jobId : null;
+  const pasted = typeof body.description === "string" ? body.description.trim() : "";
+
+  if (roleTitle.length < 2 || roleTitle.length > 80) {
+    return NextResponse.json({ error: "Enter the role you are hiring for (2 to 80 characters)." }, { status: 400 });
+  }
+  if (pasted.length > MAX_ROLE_TEXT) {
+    return NextResponse.json({ error: `Keep the job description under ${MAX_ROLE_TEXT} characters.` }, { status: 400 });
+  }
 
   const supabase = createAdminClient();
   const { data: me } = await supabase
@@ -38,7 +59,24 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Your company must be verified before you can find candidates." }, { status: 403 });
   }
 
-  const roleTitle = (new URL(request.url).searchParams.get("role") ?? "").trim();
+  // Job description: from one of the company's own open roles, or pasted by the giver.
+  let description = pasted;
+  let jobUrl: string | null = null;
+  if (jobId) {
+    const { data: job } = await supabase
+      .from("scraped_jobs")
+      .select("id, title, description, url, company")
+      .eq("id", jobId)
+      .maybeSingle();
+    if (!job || normalizeCompany(job.company) !== myCompany) {
+      return NextResponse.json({ error: "That role is not one of your company's open roles." }, { status: 400 });
+    }
+    roleTitle = (job.title ?? roleTitle).trim();
+    description = (job.description ?? "").trim();
+    jobUrl = job.url ?? null;
+  }
+
+  const roleText = buildRoleText(roleTitle, description);
   const roleKey = roleTitle.toLowerCase();
 
   const { data: people, error } = await supabase
@@ -52,19 +90,16 @@ export async function GET(request: Request) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   // Candidates already holding an open offer for this role from this giver are hidden.
-  let offeredIds = new Set<string>();
-  if (roleKey) {
-    const { data: offered } = await supabase
-      .from("referral_requests")
-      .select("seeker_id")
-      .eq("giver_id", user.id)
-      .eq("status", "offered")
-      .ilike("role_title", roleKey);
-    offeredIds = new Set((offered ?? []).map((o) => o.seeker_id as string));
-  }
+  const { data: offered } = await supabase
+    .from("referral_requests")
+    .select("seeker_id")
+    .eq("giver_id", user.id)
+    .eq("status", "offered")
+    .ilike("role_title", escapeLike(roleKey));
+  const offeredIds = new Set((offered ?? []).map((o) => o.seeker_id as string));
 
-  // Fit needs a role embedding. Without one (no key, or no role), candidates are listed unranked.
-  const roleEmbedding = roleKey ? await embedRole(roleTitle) : null;
+  // Fit needs a role embedding. Without one (no key), candidates are listed unranked.
+  const roleEmbedding = await embedRole(roleText);
   const rankingAvailable = roleEmbedding !== null;
 
   const scored = (people ?? [])
@@ -74,7 +109,7 @@ export async function GET(request: Request) {
       id: p.id,
       headline: p.job_title || "Professional",
       city: p.home_name || null,
-      skills: strengthsFor(roleTitle, p.tags),
+      skills: strengthsFor(roleText, p.tags),
       fit: fitForCandidate(roleEmbedding, p.embedding),
     }))
     // With ranking, hide anyone below the minimum fit. Without it, nothing is hidden.
@@ -83,6 +118,9 @@ export async function GET(request: Request) {
     .slice(0, MAX_CANDIDATES);
 
   return NextResponse.json({
+    roleTitle,
+    usedDescription: description.length > 0,
+    jobUrl,
     candidates: scored,
     rankingAvailable,
     minFitPercent: rankingAvailable ? MIN_FIT_PERCENT : null,

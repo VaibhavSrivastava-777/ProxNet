@@ -6,6 +6,8 @@ import { WorkEmailVerification } from "@/components/verification/WorkEmailVerifi
 import { VerificationBadge } from "@/components/verification/VerificationBadge";
 import { ReferralSearch } from "@/components/referrals/ReferralSearch";
 
+const MAX_ROLE_TEXT = 4000;
+
 type Company = { key: string; name: string; count: number; verifiedCount: number; logoUrl: string | null };
 type Giver = { id: string; name: string; title: string | null; photo: string | null; verified: boolean };
 type Person = {
@@ -30,6 +32,7 @@ type Req = {
   seeker: Person;
   giver: Person;
 };
+type OpenRole = { id: string; title: string; location: string | null; url: string | null };
 type CandidateCard = { id: string; headline: string; city: string | null; skills: string[]; fit: number | null };
 type Hub = { balance: number; verified: boolean; creditCost: number; asSeeker: Req[]; asGiver: Req[] };
 type Tab = "find" | "candidates" | "activity";
@@ -712,10 +715,15 @@ function UsersIcon() {
   );
 }
 
-/** Giver-side: a role title, then anonymous candidates to offer a referral to (PRD v2, B1 to B3). */
+/** Giver-side: pick one of my company's open roles, or paste a job description, then see ranked candidates (PRD v2, B1 to B3). */
 function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered: (text: string) => void }) {
-  const [role, setRole] = useState("");
+  const [roles, setRoles] = useState<OpenRole[] | null>(null);
+  const [source, setSource] = useState<string>("paste");
+  const [pastedTitle, setPastedTitle] = useState("");
+  const [pastedDescription, setPastedDescription] = useState("");
   const [activeRole, setActiveRole] = useState<string | null>(null);
+  const [usedDescription, setUsedDescription] = useState(false);
+  const [jobUrl, setJobUrl] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<CandidateCard[] | null>(null);
   const [ranking, setRanking] = useState<{ available: boolean; minFit: number | null }>({ available: false, minFit: null });
   const [loading, setLoading] = useState(false);
@@ -724,23 +732,44 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
 
+  useEffect(() => {
+    if (!verified) return;
+    fetch("/api/referrals/open-roles", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => {
+        const list: OpenRole[] = j.roles ?? [];
+        setRoles(list);
+        if (list.length > 0) setSource(list[0].id);
+      })
+      .catch(() => setRoles([]));
+  }, [verified]);
+
   const search = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = role.trim();
-    if (trimmed.length < 2) {
-      setError("Enter the role you are hiring for.");
+    const picked = source !== "paste" ? roles?.find((r) => r.id === source) : null;
+    const body = picked
+      ? { role: picked.title, jobId: picked.id }
+      : { role: pastedTitle.trim(), description: pastedDescription.trim() || undefined };
+    if (!body.role || body.role.length < 2) {
+      setError("Enter the role title.");
       return;
     }
     setError(null);
     setLoading(true);
     setOpenId(null);
     try {
-      const res = await fetch(`/api/referrals/candidates?role=${encodeURIComponent(trimmed)}`, { cache: "no-store" });
+      const res = await fetch("/api/referrals/candidates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Could not load candidates.");
       setCandidates(json.candidates ?? []);
       setRanking({ available: !!json.rankingAvailable, minFit: json.minFitPercent ?? null });
-      setActiveRole(trimmed);
+      setActiveRole(json.roleTitle ?? body.role);
+      setUsedDescription(!!json.usedDescription);
+      setJobUrl(json.jobUrl ?? null);
     } catch (err: unknown) {
       setError((err instanceof Error && err.message) || "Could not load candidates.");
       setCandidates(null);
@@ -780,35 +809,82 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
     );
   }
 
+  const pasting = source === "paste";
+  const hasRoles = (roles?.length ?? 0) > 0;
+
   return (
     <div className="flex flex-col gap-4">
-      <form onSubmit={search} className="flex gap-2">
-        <input
-          className="input flex-1"
-          value={role}
-          onChange={(e) => setRole(e.target.value)}
-          placeholder="Role you are hiring for, e.g. Java Developer"
-          maxLength={80}
-          aria-label="Role title"
-        />
-        <button type="submit" disabled={loading} className="btn btn-primary btn-sm shrink-0">
-          {loading ? "Searching…" : "Search"}
-        </button>
+      <form onSubmit={search} className="flex flex-col gap-3">
+        {hasRoles && (
+          <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--color-text-secondary)]">
+            Role
+            <select className="input" value={source} onChange={(e) => setSource(e.target.value)}>
+              {roles!.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.title}
+                  {r.location ? ` · ${r.location}` : ""}
+                </option>
+              ))}
+              <option value="paste">Paste a job description instead</option>
+            </select>
+          </label>
+        )}
+
+        {(pasting || !hasRoles) && (
+          <div className="flex flex-col gap-2">
+            <input
+              className="input"
+              value={pastedTitle}
+              onChange={(e) => setPastedTitle(e.target.value)}
+              placeholder="Role title, e.g. Java Developer"
+              maxLength={80}
+              aria-label="Role title"
+            />
+            <textarea
+              className="input min-h-[120px]"
+              value={pastedDescription}
+              onChange={(e) => setPastedDescription(e.target.value)}
+              placeholder="Paste the job description (optional, but gives better matches)"
+              maxLength={MAX_ROLE_TEXT}
+              aria-label="Job description"
+            />
+          </div>
+        )}
+
+        <div className="flex justify-end">
+          <button type="submit" disabled={loading} className="btn btn-primary btn-sm">
+            {loading ? "Finding…" : "Find candidates"}
+          </button>
+        </div>
       </form>
 
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
       {candidates === null && !loading && (
         <p className="text-sm text-[var(--color-text-tertiary)]">
-          Add a role to see candidates who are open to referrals. Names and photos stay hidden until they choose to share.
+          Choose a role to see candidates who are open to referrals. Names and photos stay hidden until they choose to share.
+        </p>
+      )}
+
+      {candidates !== null && (
+        <p className="text-xs text-[var(--color-text-tertiary)]">
+          {usedDescription ? "Matched using the job description" : "Matched using the title only"}
+          {jobUrl && (
+            <>
+              {" · "}
+              <a href={jobUrl} target="_blank" rel="noreferrer" className="text-[var(--color-primary)] underline">
+                View job
+              </a>
+            </>
+          )}
         </p>
       )}
 
       {candidates !== null && candidates.length === 0 && (
         <p className="text-sm text-[var(--color-text-tertiary)]">
           {ranking.available && ranking.minFit
-            ? `No candidates at or above ${ranking.minFit}% fit for ${activeRole} yet. Try a broader role title, or check back later.`
-            : `No candidates yet for ${activeRole}. Try a broader role title, or check back later.`}
+            ? `No candidates at or above ${ranking.minFit}% fit for ${activeRole} yet. Try another role, or check back later.`
+            : `No candidates yet for ${activeRole}. Check back later.`}
         </p>
       )}
 
