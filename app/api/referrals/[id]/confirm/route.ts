@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { awardWalletCredits } from "@/lib/wallet";
-import { notify } from "@/lib/referrals";
+import { REFERRAL_CREDIT_COST, notify } from "@/lib/referrals";
 
 /** Seeker confirms they received the referral. The giver earns 1 credit. */
 export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -33,7 +33,11 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     .maybeSingle();
   if (!claimed) return NextResponse.json({ error: "Already confirmed" }, { status: 409 });
 
-  const reward = await awardWalletCredits(req.giver_id, "referral_completed", req.id);
+  // No giver reward while referral credits are disabled (PRD v2, section 7).
+  const reward =
+    REFERRAL_CREDIT_COST > 0
+      ? await awardWalletCredits(req.giver_id, "referral_completed", req.id)
+      : { success: false };
 
   await notify(
     req.giver_id,

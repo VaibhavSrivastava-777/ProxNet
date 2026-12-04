@@ -28,7 +28,8 @@ type Req = {
   giver: Person;
 };
 type Hub = { balance: number; verified: boolean; creditCost: number; asSeeker: Req[]; asGiver: Req[] };
-type Tab = "find" | "incoming" | "mine";
+type Tab = "find" | "activity";
+type ActivitySection = "for-you" | "sent";
 type Notice = { kind: "ok" | "err"; text: string };
 
 const STATUS_TEXT: Record<Req["status"], string> = {
@@ -42,6 +43,7 @@ const STATUS_TEXT: Record<Req["status"], string> = {
 
 export function ReferralHub() {
   const [tab, setTab] = useState<Tab>("find");
+  const [activitySection, setActivitySection] = useState<ActivitySection>("for-you");
   const [hub, setHub] = useState<Hub | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -94,6 +96,8 @@ export function ReferralHub() {
     (r) => r.status !== "declined" && r.status !== "completed" && r.status !== "expired"
   );
   const pendingIncoming = incoming.filter((r) => r.status === "requested").length;
+  // Credits are off by default (PRD v2, section 7); the copy only mentions them when the server charges.
+  const creditsOn = (hub?.creditCost ?? 0) > 0;
 
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
@@ -131,17 +135,13 @@ export function ReferralHub() {
             <span className="hidden sm:inline">Find a referral</span>
             <span className="sm:hidden">Find</span>
           </TabButton>
-          <TabButton active={tab === "incoming"} onClick={() => setTab("incoming")} icon={<InboxIcon />}>
-            <span className="hidden sm:inline">Requests for me</span>
-            <span className="sm:hidden">For me</span>
+          <TabButton active={tab === "activity"} onClick={() => setTab("activity")} icon={<InboxIcon />}>
+            Activity
             {pendingIncoming > 0 && (
               <span className="rounded-full bg-[var(--color-accent)] px-1.5 text-[11px] font-bold leading-4 text-white">
                 {pendingIncoming}
               </span>
             )}
-          </TabButton>
-          <TabButton active={tab === "mine"} onClick={() => setTab("mine")} icon={<SendIcon />}>
-            My requests
           </TabButton>
         </div>
       </nav>
@@ -170,32 +170,77 @@ export function ReferralHub() {
           verifiedOnly={verifiedOnly}
           onVerifiedOnlyChange={setVerifiedOnly}
           onRequest={(giverId) =>
-            act(giverId, "/api/referrals", { giverId }, "Request sent. You'll be charged 1 credit only if they accept.")
+            act(
+              giverId,
+              "/api/referrals",
+              { giverId },
+              creditsOn ? "Request sent. You'll be charged 1 credit only if they accept." : "Request sent."
+            )
           }
         />
       )}
 
-      {tab === "incoming" && (
-        <RequestList
-          empty="No requests for you right now."
-          requests={incoming}
-          role="giver"
-          canAccept={!!hub?.verified}
-          busyId={busyId}
-          onAccept={(id) => act(id, `/api/referrals/${id}/accept`, undefined, "Accepted. The seeker has been charged 1 credit.")}
-          onDecline={(id) => act(id, `/api/referrals/${id}/decline`, undefined, "Request declined.")}
-          onPost={(id, link) => act(id, `/api/referrals/${id}/post`, { link }, "Referral posted in the chat.")}
-        />
-      )}
+      {tab === "activity" && (
+        <div className="flex flex-col gap-4">
+          <div className="flex gap-1 self-start rounded-full bg-[var(--color-surface-hover)] p-1" role="tablist" aria-label="Activity">
+            {(
+              [
+                { key: "for-you", label: "For you" },
+                { key: "sent", label: "Sent" },
+              ] as const
+            ).map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                role="tab"
+                aria-selected={activitySection === s.key}
+                onClick={() => setActivitySection(s.key)}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  activitySection === s.key
+                    ? "bg-[var(--color-surface)] text-[var(--color-text)] shadow-sm"
+                    : "text-[var(--color-text-secondary)]"
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
 
-      {tab === "mine" && (
-        <RequestList
-          empty="You have not asked for any referrals yet."
-          requests={hub?.asSeeker ?? []}
-          role="seeker"
-          busyId={busyId}
-          onConfirm={(id) => act(id, `/api/referrals/${id}/confirm`, undefined, "Thanks. The professional has been credited.")}
-        />
+          {activitySection === "for-you" ? (
+            <RequestList
+              empty="No requests for you right now."
+              requests={incoming}
+              role="giver"
+              canAccept={!!hub?.verified}
+              busyId={busyId}
+              onAccept={(id) =>
+                act(
+                  id,
+                  `/api/referrals/${id}/accept`,
+                  undefined,
+                  creditsOn ? "Accepted. The seeker has been charged 1 credit." : "Accepted. The chat is open."
+                )
+              }
+              onDecline={(id) => act(id, `/api/referrals/${id}/decline`, undefined, "Request declined.")}
+              onPost={(id, link) => act(id, `/api/referrals/${id}/post`, { link }, "Referral posted in the chat.")}
+            />
+          ) : (
+            <RequestList
+              empty="You have not asked for any referrals yet."
+              requests={hub?.asSeeker ?? []}
+              role="seeker"
+              busyId={busyId}
+              onConfirm={(id) =>
+                act(
+                  id,
+                  `/api/referrals/${id}/confirm`,
+                  undefined,
+                  creditsOn ? "Thanks. The professional has been credited." : "Thanks. Referral confirmed."
+                )
+              }
+            />
+          )}
+        </div>
       )}
     </div>
   );
