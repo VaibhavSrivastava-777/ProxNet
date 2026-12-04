@@ -26,6 +26,7 @@ type Req = {
   direction?: "seeker_initiated" | "giver_initiated";
   role_title?: string | null;
   note?: string | null;
+  remindersMuted?: boolean;
   thread_id: string | null;
   referral_link: string | null;
   created_at: string;
@@ -253,6 +254,7 @@ export function ReferralHub() {
                     action === "accept" ? "Offer accepted. The chat is open." : "Offer declined."
                   )
                 }
+                onMute={(id, muted) => act(id, `/api/referrals/${id}/mute`, { muted }, muted ? "Reminders muted." : "Reminders on.")}
               />
             )}
             <RequestList
@@ -281,6 +283,7 @@ export function ReferralHub() {
                   offers={offersSent}
                   busyId={busyId}
                   onPost={(id, link) => act(id, `/api/referrals/${id}/post`, { link }, "Referral posted in the chat.")}
+                  onMute={(id, muted) => act(id, `/api/referrals/${id}/mute`, { muted }, muted ? "Reminders muted." : "Reminders on.")}
                 />
               )}
               <RequestList
@@ -610,6 +613,8 @@ function RequestList({
                 {STATUS_TEXT[r.status]}
               </span>
             </div>
+
+            <StatusTracker status={r.status} startLabel="Requested" />
 
             {role === "giver" && r.status === "requested" && onAccept && onDecline && (
               <div className="flex gap-2">
@@ -950,15 +955,48 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
   );
 }
 
+/** Progress for one referral: Offered or Requested, Accepted, Submitted, Confirmed (PRD v2, E1). */
+function StatusTracker({ status, startLabel }: { status: Req["status"]; startLabel: string }) {
+  const steps = [startLabel, "Accepted", "Submitted", "Confirmed"];
+  const current = { requested: 0, offered: 0, accepted: 1, referral_posted: 2, completed: 3 }[status as string];
+  if (current === undefined) return null; // declined, expired: shown in the status text instead
+  return (
+    <ol className="m-0 flex list-none items-center gap-1 p-0" aria-label="Referral progress">
+      {steps.map((label, i) => {
+        const done = i <= current;
+        return (
+          <li key={label} className="flex min-w-0 flex-1 items-center gap-1 last:flex-none">
+            <span
+              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+                done ? "bg-[var(--color-primary)] text-white" : "bg-[var(--color-surface-hover)] text-[var(--color-text-tertiary)]"
+              }`}
+            >
+              {done ? "✓" : i + 1}
+            </span>
+            <span className={`truncate text-[11px] ${done ? "font-semibold text-[var(--color-text)]" : "text-[var(--color-text-tertiary)]"}`}>
+              {label}
+            </span>
+            {i < steps.length - 1 && (
+              <span className={`mx-1 h-px min-w-2 flex-1 ${i < current ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"}`} />
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 /** Seeker-side: offers from verified givers, to accept or decline (PRD v2, C1 and C2). */
 function OfferList({
   offers,
   busyId,
   onRespond,
+  onMute,
 }: {
   offers: Req[];
   busyId: string | null;
   onRespond: (id: string, action: "accept" | "decline") => void;
+  onMute: (id: string, muted: boolean) => void;
 }) {
   return (
     <div className="flex flex-col gap-3">
@@ -972,7 +1010,12 @@ function OfferList({
             From {o.giver?.job_title ? `${o.giver.job_title}, ` : ""}a verified professional at {o.company}
           </div>
           {o.note && <p className="m-0 rounded-md bg-[var(--color-surface-secondary)] p-2 text-sm">{o.note}</p>}
-          <div className="flex justify-end gap-2 pt-1">
+          <StatusTracker status={o.status} startLabel="Offered" />
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <button type="button" onClick={() => onMute(o.id, !o.remindersMuted)} className="text-xs font-semibold text-[var(--color-text-secondary)] underline">
+              {o.remindersMuted ? "Turn reminders on" : "Mute reminders"}
+            </button>
+            <div className="flex gap-2">
             <button
               type="button"
               disabled={busyId === o.id}
@@ -989,6 +1032,7 @@ function OfferList({
             >
               Accept
             </button>
+            </div>
           </div>
         </div>
       ))}
@@ -1001,10 +1045,12 @@ function OfferSentList({
   offers,
   busyId,
   onPost,
+  onMute,
 }: {
   offers: Req[];
   busyId: string | null;
   onPost: (id: string, link: string) => Promise<unknown>;
+  onMute: (id: string, muted: boolean) => void;
 }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   return (
@@ -1025,6 +1071,10 @@ function OfferSentList({
                 {STATUS_TEXT[o.status]}
               </span>
             </div>
+            <StatusTracker status={o.status} startLabel="Offered" />
+            <button type="button" onClick={() => onMute(o.id, !o.remindersMuted)} className="self-start text-xs font-semibold text-[var(--color-text-secondary)] underline">
+              {o.remindersMuted ? "Turn reminders on" : "Mute reminders"}
+            </button>
             {o.status === "accepted" && (
               <div className="flex flex-col gap-2 sm:flex-row">
                 <input

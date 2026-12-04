@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { OFFER_EXPIRY_DAYS, REFERRAL_CREDIT_COST, notify } from "@/lib/referrals";
 
 const REQUEST_COLUMNS =
-  "id, seeker_id, giver_id, company, status, thread_id, referral_link, created_at, accepted_at, posted_at, completed_at, direction, role_title, note";
+  "id, seeker_id, giver_id, company, status, thread_id, referral_link, created_at, accepted_at, posted_at, completed_at, direction, role_title, note, nudges_muted_by";
 
 /** My requests as seeker, and requests waiting on me as giver. */
 export async function GET() {
@@ -56,7 +56,9 @@ export async function GET() {
       if (r.giver_id === user.id) seeker = seeker ? { ...seeker, full_name: null } : null;
       if (r.seeker_id === user.id) giver = giver ? { ...giver, full_name: null } : null;
     }
-    return { ...r, seeker, giver };
+    // Expose a yes/no for this viewer, not the list of user ids.
+    const { nudges_muted_by, ...rest } = r;
+    return { ...rest, seeker, giver, remindersMuted: (nudges_muted_by ?? []).includes(user.id) };
   };
 
   return NextResponse.json({
