@@ -1,17 +1,17 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { REFERRAL_CREDIT_COST, notify } from "@/lib/referrals";
+import { notify } from "@/lib/referrals";
 
 export const maxDuration = 60;
 
-const SEND_DEADLINE_HOURS = 48;
-const AUTO_CONFIRM_HOURS = 72;
+const HOUR = 3600 * 1000;
 
 /**
- * Hourly referral timers.
- *  - Accepted but no link within 48h: the request expires and the seeker is refunded.
- *  - Link posted but not confirmed within 72h: the referral completes and the giver is paid.
- * Each step claims the row with a conditional update first, so a run cannot pay or refund twice.
+ * Hourly reminders for accepted and posted referrals (PRD v2, E4). Nothing is expired or paid automatically.
+ *  - Accepted, no link after 48h: remind the giver.
+ *  - Accepted, no link after 5 days: remind the giver again.
+ *  - Link posted, not confirmed after 3 days: remind the seeker.
+ * Each reminder is recorded in nudged_stages, so it is sent at most once. Muted requests get no reminders.
  */
 export async function GET(request: Request) {
   return handle(request);
@@ -20,6 +20,35 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   return handle(request);
 }
+
+type Stage = { key: string; recipient: "giver" | "seeker"; afterHours: number; title: string; body: (company: string) => string };
+
+const ACCEPTED_STAGES: Stage[] = [
+  {
+    key: "accepted_48h",
+    recipient: "giver",
+    afterHours: 48,
+    title: "Referral still to submit",
+    body: (c) => `You accepted a referral request at ${c} two days ago. Post the referral link in the chat when it is submitted.`,
+  },
+  {
+    key: "accepted_5d",
+    recipient: "giver",
+    afterHours: 5 * 24,
+    title: "Referral still waiting",
+    body: (c) => `The referral you accepted at ${c} has not been posted yet. Post the link in the chat when it is submitted.`,
+  },
+];
+
+const POSTED_STAGES: Stage[] = [
+  {
+    key: "posted_3d",
+    recipient: "seeker",
+    afterHours: 3 * 24,
+    title: "Please confirm your referral",
+    body: (c) => `A referral was posted for you at ${c} three days ago. Confirm once you have received it.`,
+  },
+];
 
 async function handle(request: Request) {
   const authHeader = request.headers.get("authorization");
@@ -32,78 +61,42 @@ async function handle(request: Request) {
 
   const supabase = createAdminClient();
   const now = Date.now();
-  let expired = 0;
-  let completed = 0;
+  let reminded = 0;
 
-  // 1. Send deadline: refund the seeker.
-  const sendCutoff = new Date(now - SEND_DEADLINE_HOURS * 3600 * 1000).toISOString();
-  const { data: stale } = await supabase
+  const { data: rows } = await supabase
     .from("referral_requests")
-    .select("id, seeker_id, giver_id, company")
-    .eq("status", "accepted")
-    .lt("accepted_at", sendCutoff)
-    .limit(200);
+    .select("id, seeker_id, giver_id, company, status, accepted_at, posted_at, nudged_stages, nudges_muted_by")
+    .in("status", ["accepted", "referral_posted"])
+    .limit(500);
 
-  for (const r of stale ?? []) {
+  for (const r of rows ?? []) {
+    const stages = r.status === "accepted" ? ACCEPTED_STAGES : POSTED_STAGES;
+    const since = r.status === "accepted" ? r.accepted_at : r.posted_at;
+    if (!since) continue;
+    const ageHours = (now - new Date(since).getTime()) / HOUR;
+    const sent: string[] = r.nudged_stages ?? [];
+    const muted: string[] = r.nudges_muted_by ?? [];
+
+    // Only the latest due stage is sent. Earlier due stages are recorded as done, so nothing double-sends.
+    const due = stages.filter((s) => ageHours >= s.afterHours && !sent.includes(s.key));
+    if (due.length === 0) continue;
+    const latest = due[due.length - 1];
+
     const { data: claimed } = await supabase
       .from("referral_requests")
-      .update({ status: "expired" })
+      .update({ nudged_stages: [...sent, ...due.map((s) => s.key)] })
       .eq("id", r.id)
-      .eq("status", "accepted")
+      .eq("status", r.status)
       .select("id")
       .maybeSingle();
     if (!claimed) continue;
 
-    await supabase.rpc("add_wallet_credits", { p_user_id: r.seeker_id, p_amount: REFERRAL_CREDIT_COST });
-    expired += 1;
-    await notify(
-      r.seeker_id,
-      "Referral expired, credit refunded",
-      `The professional at ${r.company} did not post a referral in time. Your credit has been refunded.`,
-      "/referrals"
-    );
-    await notify(
-      r.giver_id,
-      "Referral expired",
-      `The referral you accepted at ${r.company} was not posted within ${SEND_DEADLINE_HOURS} hours, so it expired.`,
-      "/referrals"
-    );
+    const recipientId = latest.recipient === "giver" ? r.giver_id : r.seeker_id;
+    if (muted.includes(recipientId)) continue;
+
+    await notify(recipientId, latest.title, latest.body(r.company), "/referrals");
+    reminded += 1;
   }
 
-  // 2. Auto-confirm: pay the giver when the seeker has not confirmed.
-  const confirmCutoff = new Date(now - AUTO_CONFIRM_HOURS * 3600 * 1000).toISOString();
-  const { data: unconfirmed } = await supabase
-    .from("referral_requests")
-    .select("id, seeker_id, giver_id, company")
-    .eq("status", "referral_posted")
-    .lt("posted_at", confirmCutoff)
-    .limit(200);
-
-  for (const r of unconfirmed ?? []) {
-    const { data: claimed } = await supabase
-      .from("referral_requests")
-      .update({ status: "completed", completed_at: new Date().toISOString() })
-      .eq("id", r.id)
-      .eq("status", "referral_posted")
-      .select("id")
-      .maybeSingle();
-    if (!claimed) continue;
-
-    await supabase.rpc("add_wallet_credits", { p_user_id: r.giver_id, p_amount: REFERRAL_CREDIT_COST });
-    completed += 1;
-    await notify(
-      r.giver_id,
-      "Referral completed, credit earned",
-      `Your referral at ${r.company} was completed automatically after ${AUTO_CONFIRM_HOURS} hours. You earned 1 credit.`,
-      "/referrals"
-    );
-    await notify(
-      r.seeker_id,
-      "Referral completed automatically",
-      `Your referral at ${r.company} was marked complete after ${AUTO_CONFIRM_HOURS} hours without confirmation.`,
-      "/referrals"
-    );
-  }
-
-  return NextResponse.json({ expired, completed });
+  return NextResponse.json({ reminded });
 }

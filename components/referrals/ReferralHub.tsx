@@ -47,7 +47,7 @@ const STATUS_TEXT: Record<Req["status"], string> = {
   accepted: "Accepted. Chat is open.",
   referral_posted: "Referral posted. Confirm once you have it.",
   completed: "Completed",
-  expired: "Expired. Credit refunded.",
+  expired: "Expired. No response in time.",
 };
 
 export function ReferralHub() {
