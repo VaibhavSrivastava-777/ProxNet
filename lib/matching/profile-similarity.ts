@@ -22,7 +22,7 @@ export function cosineSimilarity(vecA: number[], vecB: number[]): number {
   return Math.max(-1, Math.min(1, raw));
 }
 
-function parseEmbedding(raw: any): number[] | null {
+export function parseEmbedding(raw: any): number[] | null {
   if (!raw) return null;
   if (Array.isArray(raw) && raw.length > 0) return raw;
   if (typeof raw === "string") {

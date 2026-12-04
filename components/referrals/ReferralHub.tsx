@@ -30,7 +30,7 @@ type Req = {
   seeker: Person;
   giver: Person;
 };
-type CandidateCard = { id: string; headline: string; city: string | null; skills: string[] };
+type CandidateCard = { id: string; headline: string; city: string | null; skills: string[]; fit: number | null };
 type Hub = { balance: number; verified: boolean; creditCost: number; asSeeker: Req[]; asGiver: Req[] };
 type Tab = "find" | "candidates" | "activity";
 type ActivitySection = "for-you" | "sent";
@@ -717,6 +717,7 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
   const [role, setRole] = useState("");
   const [activeRole, setActiveRole] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<CandidateCard[] | null>(null);
+  const [ranking, setRanking] = useState<{ available: boolean; minFit: number | null }>({ available: false, minFit: null });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -738,6 +739,7 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Could not load candidates.");
       setCandidates(json.candidates ?? []);
+      setRanking({ available: !!json.rankingAvailable, minFit: json.minFitPercent ?? null });
       setActiveRole(trimmed);
     } catch (err: unknown) {
       setError((err instanceof Error && err.message) || "Could not load candidates.");
@@ -804,16 +806,34 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
 
       {candidates !== null && candidates.length === 0 && (
         <p className="text-sm text-[var(--color-text-tertiary)]">
-          No candidates yet for {activeRole}. Try a broader role title, or check back later.
+          {ranking.available && ranking.minFit
+            ? `No candidates at or above ${ranking.minFit}% fit for ${activeRole} yet. Try a broader role title, or check back later.`
+            : `No candidates yet for ${activeRole}. Try a broader role title, or check back later.`}
+        </p>
+      )}
+
+      {candidates !== null && candidates.length > 0 && ranking.available && ranking.minFit && (
+        <p className="text-xs text-[var(--color-text-tertiary)]">
+          Ranked by fit to {activeRole}. Candidates below {ranking.minFit}% are hidden.
         </p>
       )}
 
       {candidates?.map((c) => (
         <div key={c.id} className="card flex flex-col gap-2 p-4">
-          <div className="text-sm font-semibold">{c.headline}</div>
-          <div className="text-xs text-[var(--color-text-secondary)]">{c.city || "City not set"}</div>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-sm font-semibold break-words">{c.headline}</div>
+              <div className="text-xs text-[var(--color-text-secondary)]">{c.city || "City not set"}</div>
+            </div>
+            {c.fit !== null && (
+              <span className="badge badge-success shrink-0" title="Estimated fit to this role">
+                {c.fit}% fit
+              </span>
+            )}
+          </div>
           {c.skills.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-[var(--color-text-tertiary)]">Matches:</span>
               {c.skills.map((s) => (
                 <span key={s} className="badge badge-neutral">
                   {s}
