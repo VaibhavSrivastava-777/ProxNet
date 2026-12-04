@@ -28,6 +28,8 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
   const [showRecharge, setShowRecharge] = useState(false);
   const [officeQuery, setOfficeQuery] = useState(initialUser.office_name ?? "");
   const fileRef = useRef<HTMLInputElement>(null);
+  const resumeRef = useRef<HTMLInputElement>(null);
+  const [uploadingResume, setUploadingResume] = useState(false);
 
   const verified = !!user.work_email_verified_at;
   const hasCompany = !!user.company?.trim();
@@ -116,6 +118,46 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
       () => setNotice({ kind: "err", text: "Location permission was not granted." }),
       { enableHighAccuracy: false, timeout: 10000 }
     );
+  };
+
+  const uploadResume = async (file: File) => {
+    if (file.size > 10 * 1024 * 1024) {
+      setNotice({ kind: "err", text: "Resume must be under 10MB." });
+      return;
+    }
+    setUploadingResume(true);
+    setNotice(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/profile/parse-resume", { method: "POST", body: formData });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.resume_url) throw new Error(json.error || "Could not read that resume.");
+      await save({ resume_url: json.resume_url, resume_text: json.resume_text }, "Resume uploaded.");
+    } catch (err: unknown) {
+      setNotice({ kind: "err", text: (err instanceof Error && err.message) || "Could not upload the resume." });
+    } finally {
+      setUploadingResume(false);
+    }
+  };
+
+  const deleteResume = async () => {
+    if (!window.confirm("Delete your resume? This removes the file, the extracted text and your resume-based match profile.")) {
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/profile/resume", { method: "DELETE" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Could not delete the resume.");
+      setUser((u) => ({ ...u, resume_url: null, resume_text: null }) as User);
+      setNotice({ kind: "ok", text: "Resume deleted." });
+    } catch (err: unknown) {
+      setNotice({ kind: "err", text: (err instanceof Error && err.message) || "Could not delete the resume." });
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -302,6 +344,63 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
                 </button>
               </div>
             </form>
+          </section>
+
+          {/* Resume (PRD A1): upload once, replace or delete at any time */}
+          <section className="card flex flex-col gap-3 p-5">
+            <div>
+              <h2 className="text-overline m-0">Resume</h2>
+              <p className="text-caption m-0">
+                Used to write your job-fit analysis and anonymous candidate card. Givers never see your name or
+                resume unless you choose to share them. Delete anytime.
+              </p>
+            </div>
+
+            {user.resume_url ? (
+              <div className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[var(--color-surface-secondary)] px-3 py-2.5">
+                <a href={user.resume_url} target="_blank" rel="noreferrer" className="truncate text-sm font-semibold text-[var(--color-primary)]">
+                  View resume
+                </a>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => resumeRef.current?.click()}
+                    disabled={uploadingResume || busy}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    {uploadingResume ? "Reading…" : "Replace"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={deleteResume}
+                    disabled={uploadingResume || busy}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => resumeRef.current?.click()}
+                disabled={uploadingResume || busy}
+                className="btn btn-secondary btn-sm self-start"
+              >
+                {uploadingResume ? "Reading resume…" : "Upload resume (PDF)"}
+              </button>
+            )}
+            <input
+              ref={resumeRef}
+              type="file"
+              accept="application/pdf"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) uploadResume(f);
+                e.target.value = "";
+              }}
+            />
           </section>
 
           {/* Work verification */}
