@@ -2,10 +2,10 @@ import { connection } from "next/server";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { REFERRAL_CREDIT_COST, notify } from "@/lib/referrals";
+import { OFFER_EXPIRY_DAYS, REFERRAL_CREDIT_COST, notify } from "@/lib/referrals";
 
 const REQUEST_COLUMNS =
-  "id, seeker_id, giver_id, company, status, thread_id, referral_link, created_at, accepted_at, posted_at, completed_at";
+  "id, seeker_id, giver_id, company, status, thread_id, referral_link, created_at, accepted_at, posted_at, completed_at, direction, role_title, note";
 
 /** My requests as seeker, and requests waiting on me as giver. */
 export async function GET() {
@@ -14,6 +14,15 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const supabase = createAdminClient();
+
+  // Offers nobody answered within the window expire (PRD v2, C2).
+  const expiryCutoff = new Date(Date.now() - OFFER_EXPIRY_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  await supabase
+    .from("referral_requests")
+    .update({ status: "expired" })
+    .eq("seeker_id", user.id)
+    .eq("status", "offered")
+    .lt("created_at", expiryCutoff);
 
   const [{ data: me }, { data: asSeeker }, { data: asGiver }] = await Promise.all([
     supabase.from("users").select("wallet, work_email_verified_at").eq("id", user.id).single(),
@@ -38,11 +47,17 @@ export async function GET() {
     : { data: [] as any[] };
   const byId = new Map((people ?? []).map((p) => [p.id, p]));
 
-  const withPeople = (r: any) => ({
-    ...r,
-    seeker: byId.get(r.seeker_id) ?? null,
-    giver: byId.get(r.giver_id) ?? null,
-  });
+  // Until an offer is accepted, neither side sees the other's name (PRD v2, L0 anonymity).
+  const withPeople = (r: any) => {
+    let seeker = byId.get(r.seeker_id) ?? null;
+    let giver = byId.get(r.giver_id) ?? null;
+    const preAccept = r.direction === "giver_initiated" && ["offered", "declined", "expired"].includes(r.status);
+    if (preAccept) {
+      if (r.giver_id === user.id) seeker = seeker ? { ...seeker, full_name: null } : null;
+      if (r.seeker_id === user.id) giver = giver ? { ...giver, full_name: null } : null;
+    }
+    return { ...r, seeker, giver };
+  };
 
   return NextResponse.json({
     balance: me?.wallet ?? 0,
