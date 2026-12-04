@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import type { User } from "@/lib/types";
 import { WorkEmailVerification } from "@/components/verification/WorkEmailVerification";
 import { LocationAutocomplete } from "@/components/map/LocationAutocomplete";
@@ -10,9 +11,14 @@ import { signOutAction } from "@/app/actions";
 
 type Notice = { kind: "ok" | "err"; text: string } | null;
 
-/** Compact profile: identity, work verification, locations, credits, account. */
+/**
+ * Profile: a simple summary by default (photo, name, company, two stat cards).
+ * "Edit" reveals the full editing tools: details, work verification and locations.
+ */
 export function ProfileView({ initialUser }: { initialUser: User }) {
+  const router = useRouter();
   const [user, setUser] = useState<User>(initialUser);
+  const [editing, setEditing] = useState(false);
   const [fullName, setFullName] = useState(initialUser.full_name ?? "");
   const [jobTitle, setJobTitle] = useState(initialUser.job_title ?? "");
   const [notice, setNotice] = useState<Notice>(null);
@@ -104,197 +110,218 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-      {/* Identity */}
-      <section className="card overflow-hidden">
-        <div
-          className="h-16"
-          style={{ background: "linear-gradient(90deg, var(--color-primary), var(--color-accent))" }}
-          aria-hidden="true"
+    <div className="mx-auto flex w-full max-w-md flex-col gap-6">
+      {/* Top bar */}
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => router.back()}
+            aria-label="Go back"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)]"
+          >
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+          <h1 className="text-h3 m-0">Profile</h1>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setEditing((v) => !v);
+            setNotice(null);
+          }}
+          className="btn btn-secondary btn-sm"
+          aria-expanded={editing}
+        >
+          {editing ? "Done" : "Edit"}
+        </button>
+      </div>
+
+      {/* Hero */}
+      <section className="flex flex-col items-center gap-3 text-center">
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          disabled={busy}
+          aria-label="Change profile photo"
+          className="relative shrink-0 rounded-2xl"
+        >
+          {user.profile_photo_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={user.profile_photo_url}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="h-40 w-40 rounded-2xl border border-[var(--color-border)] object-cover shadow-sm"
+            />
+          ) : (
+            <span className="flex h-40 w-40 items-center justify-center rounded-2xl border border-[var(--color-border)] bg-[var(--color-primary-subtle)] text-5xl font-bold text-[var(--color-primary)]">
+              {initial}
+            </span>
+          )}
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) uploadPhoto(f);
+            e.target.value = "";
+          }}
         />
-        <div className="flex flex-col gap-3 px-5 pb-5 sm:flex-row sm:items-end sm:gap-4">
-          <div className="-mt-10 shrink-0 rounded-full border-4 border-[var(--color-surface)] bg-[var(--color-surface)]">
-            {user.profile_photo_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={user.profile_photo_url}
-                alt=""
-                referrerPolicy="no-referrer"
-                className="h-20 w-20 rounded-full object-cover"
-              />
+
+        <div className="flex flex-col items-center gap-1">
+          <div className="text-xl font-bold leading-tight">{user.full_name || "Your name"}</div>
+          <div className="text-sm text-[var(--color-text-secondary)]">
+            {user.job_title || "Add your designation"}
+          </div>
+          <div className="flex items-center justify-center gap-1.5 text-sm font-semibold">
+            {verified && hasCompany ? (
+              <>
+                <span>{user.company}</span>
+                <span
+                  className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--color-success,#1ea64a)] text-white"
+                  title="Verified work email"
+                >
+                  <CheckIcon />
+                </span>
+              </>
             ) : (
-              <span className="flex h-20 w-20 items-center justify-center rounded-full bg-[var(--color-primary-subtle)] text-2xl font-bold text-[var(--color-primary)]">
-                {initial}
+              <span className="text-xs font-normal text-[var(--color-text-tertiary)]">
+                Company unlocks after work-email verification
               </span>
             )}
           </div>
-
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-lg font-bold leading-tight">{user.full_name || "Your name"}</div>
-            <div className="truncate text-sm text-[var(--color-text-secondary)]">
-              {user.job_title || "Add your designation"}
-            </div>
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              {verified ? (
-                <span className="badge badge-success">
-                  <CheckIcon /> Verified
-                </span>
-              ) : (
-                <span className="badge badge-neutral">Unverified</span>
-              )}
-              {verified && hasCompany ? (
-                <span className="badge badge-primary truncate max-w-full">{user.company}</span>
-              ) : (
-                <span className="text-xs text-[var(--color-text-tertiary)]">Company unlocks after work-email verification</span>
-              )}
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            disabled={busy}
-            className="btn btn-secondary btn-sm shrink-0"
-          >
-            Change photo
-          </button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) uploadPhoto(f);
-              e.target.value = "";
-            }}
-          />
         </div>
       </section>
 
       {notice && (
-        <div
-          role="status"
-          className={`alert ${notice.kind === "ok" ? "alert-info" : "alert-error"}`}
-        >
+        <div role="status" className={`alert ${notice.kind === "ok" ? "alert-info" : "alert-error"}`}>
           {notice.text}
         </div>
       )}
 
-      {/* Details */}
-      <section className="card flex flex-col gap-3 p-5">
-        <h2 className="text-overline m-0">Details</h2>
-        <form
-          className="grid grid-cols-1 gap-3 sm:grid-cols-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            save({ full_name: fullName.trim(), job_title: jobTitle.trim() }, "Details saved.");
-          }}
-        >
-          <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--color-text-secondary)]">
-            Full name
-            <input
-              className="input"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              required
-              maxLength={80}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--color-text-secondary)]">
-            Designation
-            <input
-              className="input"
-              value={jobTitle}
-              onChange={(e) => setJobTitle(e.target.value)}
-              placeholder="e.g. Senior Software Engineer"
-              maxLength={80}
-            />
-          </label>
-          <div className="flex justify-end sm:col-span-2">
-            <button type="submit" disabled={busy} className="btn btn-primary btn-sm">
-              {busy ? "Saving…" : "Save details"}
-            </button>
-          </div>
-        </form>
-      </section>
-
-      {/* Work verification */}
-      <WorkEmailVerification
-        variant="card"
-        onDone={(r) =>
-          setUser((u) => ({
-            ...u,
-            work_email_verified_at: new Date().toISOString(),
-            work_email_domain: r.domain,
-            company: r.company ?? u.company,
-          }))
-        }
-      />
-
-      {/* Locations (optional) */}
-      <section className="card flex flex-col gap-4 p-5">
-        <div>
-          <h2 className="text-overline m-0">Locations</h2>
-          <p className="text-caption m-0">Optional. Used for nearby features.</p>
-        </div>
-
-        <div className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[var(--color-surface-secondary)] px-3 py-2.5">
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-[var(--color-text-secondary)]">Home</div>
-            <div className="truncate text-sm">
-              {user.home_name || (user.home_lat != null ? "Current location" : "Not set")}
-            </div>
-          </div>
-          <button type="button" onClick={useCurrentLocation} disabled={busy} className="btn btn-secondary btn-sm shrink-0">
-            Use current location
-          </button>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <div className="text-xs font-semibold text-[var(--color-text-secondary)]">Workplace</div>
-          <LocationAutocomplete
-            value={officeQuery}
-            placeholder="Search your office or tech park"
-            onChange={setOfficeQuery}
-            onSelect={(sel) => {
-              setOfficeQuery(sel.name);
-              save({ office_lat: sel.lat, office_lng: sel.lng, office_name: sel.name }, "Workplace saved.");
-            }}
-          />
-        </div>
-      </section>
-
-      {/* Credits and account */}
-      <section className="card flex flex-col gap-4 p-5">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <h2 className="text-overline m-0">Credits</h2>
-            <p className="m-0 text-lg font-bold text-[var(--color-primary)]">
-              {balance === null ? "—" : `${balance} credit${balance === 1 ? "" : "s"}`}
-            </p>
-          </div>
-          <button type="button" onClick={() => setShowRecharge(true)} className="btn btn-primary btn-sm">
+      {/* Stat cards */}
+      <section className="grid grid-cols-2 gap-3">
+        <div className="card flex flex-col gap-2 p-4">
+          <span className="text-sm text-[var(--color-text-secondary)]">Credits</span>
+          <span className="text-xl font-bold">
+            {balance === null ? "—" : balance}
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowRecharge(true)}
+            className="mt-auto self-start text-xs font-semibold text-[var(--color-primary)]"
+          >
             Add credits
           </button>
         </div>
-
-        <div className="divider" />
-
-        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-          <span className="truncate text-[var(--color-text-secondary)]">{user.email}</span>
-          <div className="flex items-center gap-4">
-            <form action={signOutAction}>
-              <button type="submit" className="cursor-pointer border-none bg-transparent p-0 font-semibold text-[var(--color-primary)]">
-                Sign out
-              </button>
-            </form>
-            <Link href="/delete-account" className="font-semibold text-[var(--color-error)]">
-              Delete account
-            </Link>
-          </div>
+        <div className="card flex flex-col gap-2 p-4">
+          <span className="text-sm text-[var(--color-text-secondary)]">Work email</span>
+          <span className="text-xl font-bold">{verified ? "Verified" : "Not yet"}</span>
+          <span className="mt-auto text-xs text-[var(--color-text-tertiary)]">
+            {verified ? user.work_email_domain || "Company unlocked" : "Verify to unlock your company"}
+          </span>
         </div>
       </section>
+
+      {editing && (
+        <>
+          {/* Details */}
+          <section className="card flex flex-col gap-3 p-5">
+            <h2 className="text-overline m-0">Details</h2>
+            <form
+              className="grid grid-cols-1 gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                save({ full_name: fullName.trim(), job_title: jobTitle.trim() }, "Details saved.");
+              }}
+            >
+              <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--color-text-secondary)]">
+                Full name
+                <input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} required maxLength={80} />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--color-text-secondary)]">
+                Designation
+                <input
+                  className="input"
+                  value={jobTitle}
+                  onChange={(e) => setJobTitle(e.target.value)}
+                  placeholder="e.g. Senior Software Engineer"
+                  maxLength={80}
+                />
+              </label>
+              <div className="flex justify-end">
+                <button type="submit" disabled={busy} className="btn btn-primary btn-sm">
+                  {busy ? "Saving…" : "Save details"}
+                </button>
+              </div>
+            </form>
+          </section>
+
+          {/* Work verification */}
+          <WorkEmailVerification
+            variant="card"
+            onDone={(r) =>
+              setUser((u) => ({
+                ...u,
+                work_email_verified_at: new Date().toISOString(),
+                work_email_domain: r.domain,
+                company: r.company ?? u.company,
+              }))
+            }
+          />
+
+          {/* Locations (optional) */}
+          <section className="card flex flex-col gap-4 p-5">
+            <div>
+              <h2 className="text-overline m-0">Locations</h2>
+              <p className="text-caption m-0">Optional. Used for nearby features.</p>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[var(--color-surface-secondary)] px-3 py-2.5">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[var(--color-text-secondary)]">Home</div>
+                <div className="truncate text-sm">
+                  {user.home_name || (user.home_lat != null ? "Current location" : "Not set")}
+                </div>
+              </div>
+              <button type="button" onClick={useCurrentLocation} disabled={busy} className="btn btn-secondary btn-sm shrink-0">
+                Use current location
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <div className="text-xs font-semibold text-[var(--color-text-secondary)]">Workplace</div>
+              <LocationAutocomplete
+                value={officeQuery}
+                placeholder="Search your office or tech park"
+                onChange={setOfficeQuery}
+                onSelect={(sel) => {
+                  setOfficeQuery(sel.name);
+                  save({ office_lat: sel.lat, office_lng: sel.lng, office_name: sel.name }, "Workplace saved.");
+                }}
+              />
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* Footer links */}
+      <div className="flex items-center justify-center gap-5 pt-2 text-sm">
+        <form action={signOutAction}>
+          <button type="submit" className="cursor-pointer border-none bg-transparent p-0 font-semibold text-[var(--color-primary)]">
+            Sign out
+          </button>
+        </form>
+        <Link href="/delete-account" className="font-semibold text-[var(--color-error)]">
+          Delete account
+        </Link>
+      </div>
 
       <RechargeModal isOpen={showRecharge} onClose={() => setShowRecharge(false)} walletBalance={balance} />
     </div>
@@ -303,8 +330,8 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
 
 function CheckIcon() {
   return (
-    <svg viewBox="0 0 20 20" width="12" height="12" aria-hidden="true" fill="none">
-      <path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    <svg viewBox="0 0 20 20" width="10" height="10" aria-hidden="true" fill="none">
+      <path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
