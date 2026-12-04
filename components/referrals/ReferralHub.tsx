@@ -22,7 +22,7 @@ type Req = {
   seeker_id: string;
   giver_id: string;
   company: string;
-  status: "requested" | "declined" | "accepted" | "referral_posted" | "completed" | "expired" | "offered";
+  status: "requested" | "declined" | "accepted" | "referral_posted" | "completed" | "expired" | "offered" | "withdrawn";
   direction?: "seeker_initiated" | "giver_initiated";
   role_title?: string | null;
   note?: string | null;
@@ -48,6 +48,7 @@ const STATUS_TEXT: Record<Req["status"], string> = {
   referral_posted: "Referral posted. Confirm once you have it.",
   completed: "Completed",
   expired: "Expired. No response in time.",
+  withdrawn: "Withdrawn.",
 };
 
 export function ReferralHub() {
@@ -106,6 +107,7 @@ export function ReferralHub() {
     (r) =>
       r.direction !== "giver_initiated" &&
       r.status !== "declined" &&
+      r.status !== "withdrawn" &&
       r.status !== "completed" &&
       r.status !== "expired"
   );
@@ -115,6 +117,11 @@ export function ReferralHub() {
   const offersSent = (hub?.asGiver ?? []).filter((r) => r.direction === "giver_initiated");
   // My own requests, plus accepted offers I received (offers still waiting for me are under For you).
   const sentToMe = (hub?.asSeeker ?? []).filter((r) => r.status !== "offered");
+
+  const withdraw = (id: string) => {
+    if (!window.confirm("Withdraw this referral? This closes it for both of you. You can request again later.")) return;
+    act(id, `/api/referrals/${id}/withdraw`, undefined, "Withdrawn.");
+  };
   const pendingIncoming = incoming.filter((r) => r.status === "requested").length + offersForMe.length;
   // Credits are off by default (PRD v2, section 7); the copy only mentions them when the server charges.
   const creditsOn = (hub?.creditCost ?? 0) > 0;
@@ -274,6 +281,7 @@ export function ReferralHub() {
               }
               onDecline={(id) => act(id, `/api/referrals/${id}/decline`, undefined, "Request declined.")}
               onPost={(id, link) => act(id, `/api/referrals/${id}/post`, { link }, "Referral posted in the chat.")}
+              onWithdraw={withdraw}
             />
             </div>
           ) : (
@@ -284,6 +292,7 @@ export function ReferralHub() {
                   busyId={busyId}
                   onPost={(id, link) => act(id, `/api/referrals/${id}/post`, { link }, "Referral posted in the chat.")}
                   onMute={(id, muted) => act(id, `/api/referrals/${id}/mute`, { muted }, muted ? "Reminders muted." : "Reminders on.")}
+                  onWithdraw={withdraw}
                 />
               )}
               <RequestList
@@ -299,6 +308,7 @@ export function ReferralHub() {
                     creditsOn ? "Thanks. The professional has been credited." : "Thanks. Referral confirmed."
                   )
                 }
+                onWithdraw={withdraw}
               />
             </div>
           )}
@@ -559,6 +569,9 @@ function CompanyBrowse({
   );
 }
 
+/** Statuses a party can still withdraw from (PRD follow-up: withdraw releases the seeker's slot). */
+const WITHDRAWABLE_STATUSES: Req["status"][] = ["requested", "offered", "accepted", "referral_posted"];
+
 function RequestList({
   requests,
   role,
@@ -570,6 +583,7 @@ function RequestList({
   onDecline,
   onPost,
   onConfirm,
+  onWithdraw,
 }: {
   requests: Req[];
   role: "giver" | "seeker";
@@ -581,6 +595,7 @@ function RequestList({
   onDecline?: (id: string) => Promise<unknown>;
   onPost?: (id: string, link: string) => Promise<unknown>;
   onConfirm?: (id: string) => Promise<unknown>;
+  onWithdraw?: (id: string) => void;
 }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
 
@@ -615,6 +630,12 @@ function RequestList({
             </div>
 
             <StatusTracker status={r.status} startLabel="Requested" />
+
+            {onWithdraw && WITHDRAWABLE_STATUSES.includes(r.status) && (
+              <button type="button" disabled={busy} onClick={() => onWithdraw(r.id)} className="self-start text-xs font-semibold text-[var(--color-text-secondary)] underline">
+                Withdraw
+              </button>
+            )}
 
             {role === "giver" && r.status === "requested" && onAccept && onDecline && (
               <div className="flex gap-2">
@@ -1046,11 +1067,13 @@ function OfferSentList({
   busyId,
   onPost,
   onMute,
+  onWithdraw,
 }: {
   offers: Req[];
   busyId: string | null;
   onPost: (id: string, link: string) => Promise<unknown>;
   onMute: (id: string, muted: boolean) => void;
+  onWithdraw: (id: string) => void;
 }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   return (
@@ -1072,9 +1095,16 @@ function OfferSentList({
               </span>
             </div>
             <StatusTracker status={o.status} startLabel="Offered" />
-            <button type="button" onClick={() => onMute(o.id, !o.remindersMuted)} className="self-start text-xs font-semibold text-[var(--color-text-secondary)] underline">
-              {o.remindersMuted ? "Turn reminders on" : "Mute reminders"}
-            </button>
+            <div className="flex flex-wrap gap-3">
+              <button type="button" onClick={() => onMute(o.id, !o.remindersMuted)} className="text-xs font-semibold text-[var(--color-text-secondary)] underline">
+                {o.remindersMuted ? "Turn reminders on" : "Mute reminders"}
+              </button>
+              {WITHDRAWABLE_STATUSES.includes(o.status) && (
+                <button type="button" onClick={() => onWithdraw(o.id)} className="text-xs font-semibold text-[var(--color-text-secondary)] underline">
+                  Withdraw
+                </button>
+              )}
+            </div>
             {o.status === "accepted" && (
               <div className="flex flex-col gap-2 sm:flex-row">
                 <input

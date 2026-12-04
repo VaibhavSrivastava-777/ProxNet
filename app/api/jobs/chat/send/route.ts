@@ -28,7 +28,7 @@ export async function POST(request: Request) {
     .select("status")
     .eq("thread_id", threadId)
     .maybeSingle();
-  if (linkedReferral && (linkedReferral.status === "completed" || linkedReferral.status === "expired")) {
+  if (linkedReferral && (linkedReferral.status === "completed" || linkedReferral.status === "expired" || linkedReferral.status === "withdrawn")) {
     return NextResponse.json({ error: "This referral conversation is closed." }, { status: 403 });
   }
 
