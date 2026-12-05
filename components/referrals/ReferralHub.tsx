@@ -35,7 +35,7 @@ type Req = {
 };
 type OpenRole = { id: string; title: string; location: string | null; url: string | null };
 type PoolStats = { total: number; scored: number; unscored: number; belowMinimum: number; bestFit: number | null };
-type CandidateCard = { id: string; headline: string; skills: string[]; fit: number | null };
+type CandidateCard = { id: string; headline: string; summary: string | null; skills: string[]; fit: number | null };
 type NearestCard = { id: string; headline: string; fit: number | null };
 type Hub = { balance: number; verified: boolean; creditCost: number; asSeeker: Req[]; asGiver: Req[] };
 type Tab = "find" | "candidates" | "activity";
@@ -964,9 +964,10 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
               </span>
             )}
           </div>
+          {c.summary && <p className="m-0 text-sm text-[var(--color-text-secondary)]">{c.summary}</p>}
           {c.skills.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-[var(--color-text-tertiary)]">Matches:</span>
+              <span className="text-xs text-[var(--color-text-tertiary)]">Top skills:</span>
               {c.skills.map((s) => (
                 <span key={s} className="badge badge-neutral">
                   {s}
