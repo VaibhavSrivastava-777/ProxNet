@@ -37,7 +37,7 @@ export async function GET(request: Request) {
 
   const { data: people, error } = await supabase
     .from("users")
-    .select("id, company, full_name, job_title, professional_bio, about, tags")
+    .select("id, company, full_name, job_title, anonymous_summary, tags")
     .eq("open_to_referrals", true)
     .eq("is_active", true)
     .eq("is_blocked", false)
@@ -52,7 +52,7 @@ export async function GET(request: Request) {
     .filter((p) => normalizeCompany(p.company) !== myCompany)
     .map((p) => {
       const identifiers = [p.company, p.full_name, ...companyNames];
-      const summary = cardSummary(p.professional_bio, p.about, identifiers);
+      const summary = cardSummary(p.anonymous_summary, identifiers);
       const tags = Array.isArray(p.tags) ? p.tags.join(" ") : "";
       return { p, summary, matchText: [p.job_title, summary, redactIdentifiers(tags, identifiers)].filter(Boolean).join(" ") };
     })

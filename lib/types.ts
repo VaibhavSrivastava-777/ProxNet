@@ -52,6 +52,8 @@ export interface User {
   work_email_verified_at?: string | null;
   /** Seeker opt-in: visible to givers as an anonymous card (PRD v2, A2). Defaults to false. */
   open_to_referrals?: boolean;
+  anonymous_summary?: string | null;
+  anonymous_summary_at?: string | null;
   created_at: string;
   updated_at: string;
 }
