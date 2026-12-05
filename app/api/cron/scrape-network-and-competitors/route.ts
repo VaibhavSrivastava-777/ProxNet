@@ -108,7 +108,7 @@ async function handleScrape(request: Request) {
             await supabase.from("company_ats_config").upsert({
               company_name: comp,
               provider: "none",
-              board_token_or_url: null,
+              board_token_or_url: "none",
               scrape_notes: "Career portal not found automatically; admin to add the real careers URL"
             }, { onConflict: "company_name" });
           }
