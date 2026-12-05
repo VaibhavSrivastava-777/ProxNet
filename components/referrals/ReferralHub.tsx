@@ -215,7 +215,13 @@ export function ReferralHub() {
 
       {tab === "candidates" && (
         <>
-          <ProfessionalSearch verified={!!hub?.verified} />
+          <ProfessionalSearch
+            verified={!!hub?.verified}
+            onOffered={(text) => {
+              setNotice({ kind: "ok", text });
+              loadHub();
+            }}
+          />
         <CandidateFinder
           verified={!!hub?.verified}
           onOffered={(text) => {
@@ -804,8 +810,13 @@ function ProfileModal({
 }
 
 /** Search professionals (open to referrals) by summary, role or skill. Verified givers only. */
-function ProfessionalSearch({ verified }: { verified: boolean }) {
+function ProfessionalSearch({ verified, onOffered }: { verified: boolean; onOffered: (text: string) => void }) {
   const [query, setQuery] = useState("");
+  const [offering, setOffering] = useState<string | null>(null);
+  const [offerRole, setOfferRole] = useState("");
+  const [offerNote, setOfferNote] = useState("");
+  const [offerSending, setOfferSending] = useState(false);
+  const [offerError, setOfferError] = useState<string | null>(null);
   const [results, setResults] = useState<CandidateCard[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -835,6 +846,34 @@ function ProfessionalSearch({ verified }: { verified: boolean }) {
     };
   }, [term, verified]);
 
+  const sendSearchOffer = async (candidateId: string) => {
+    const roleTitle = offerRole.trim();
+    if (roleTitle.length < 2 || roleTitle.length > 80) {
+      setOfferError("Enter the role you are hiring for (2 to 80 characters).");
+      return;
+    }
+    setOfferSending(true);
+    setOfferError(null);
+    try {
+      const res = await fetch("/api/referrals/offers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ candidateId, roleTitle, note: offerNote }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Could not send the offer.");
+      setResults((list) => (list ?? []).filter((c) => c.id !== candidateId));
+      setOffering(null);
+      setOfferRole("");
+      setOfferNote("");
+      onOffered("Offer sent. They can accept or decline.");
+    } catch (err: unknown) {
+      setOfferError((err instanceof Error && err.message) || "Could not send the offer.");
+    } finally {
+      setOfferSending(false);
+    }
+  };
+
   if (!verified) return null;
 
   return (
@@ -862,12 +901,65 @@ function ProfessionalSearch({ verified }: { verified: boolean }) {
         <div key={c.id} className="card flex flex-col gap-2 p-4">
           <div className="text-sm font-semibold break-words">{c.headline}</div>
           {c.summary && <p className="m-0 line-clamp-3 text-sm text-[var(--color-text-secondary)]">{c.summary}</p>}
-          <div className="flex justify-end">
-            <button type="button" onClick={() => setViewing(c)} className="btn btn-secondary btn-sm">View profile</button>
-          </div>
+          {offering === c.id ? (
+            <div className="flex flex-col gap-2 pt-1">
+              <input
+                className="input"
+                value={offerRole}
+                onChange={(e) => setOfferRole(e.target.value)}
+                placeholder="Role you are hiring for, e.g. Kubernetes Platform Engineer"
+                maxLength={80}
+                aria-label="Role title"
+              />
+              <textarea
+                className="input min-h-[72px]"
+                value={offerNote}
+                onChange={(e) => setOfferNote(e.target.value)}
+                maxLength={200}
+                placeholder="Optional note (200 characters max)"
+                aria-label="Note to candidate"
+              />
+              {offerError && <p className="m-0 text-sm text-red-600 dark:text-red-400">{offerError}</p>}
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setOffering(null)} className="btn btn-secondary btn-sm">Cancel</button>
+                <button type="button" onClick={() => sendSearchOffer(c.id)} disabled={offerSending} className="btn btn-primary btn-sm">
+                  {offerSending ? "Sending…" : "Send offer"}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setViewing(c)} className="btn btn-secondary btn-sm">View profile</button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOffering(c.id);
+                  setOfferRole("");
+                  setOfferNote("");
+                  setOfferError(null);
+                }}
+                className="btn btn-secondary btn-sm"
+              >
+                Offer referral
+              </button>
+            </div>
+          )}
         </div>
       ))}
-      {viewing && <ProfileModal card={viewing} onClose={() => setViewing(null)} />}
+      {viewing && (
+        <ProfileModal
+          card={viewing}
+          onClose={() => setViewing(null)}
+          onOffer={() => {
+            const id = viewing.id;
+            setViewing(null);
+            setOffering(id);
+            setOfferRole("");
+            setOfferNote("");
+            setOfferError(null);
+          }}
+        />
+      )}
     </div>
   );
 }
