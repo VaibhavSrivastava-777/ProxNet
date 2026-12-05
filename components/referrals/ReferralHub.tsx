@@ -214,6 +214,8 @@ export function ReferralHub() {
       )}
 
       {tab === "candidates" && (
+        <>
+          <ProfessionalSearch verified={!!hub?.verified} />
         <CandidateFinder
           verified={!!hub?.verified}
           onOffered={(text) => {
@@ -221,6 +223,7 @@ export function ReferralHub() {
             loadHub();
           }}
         />
+        </>
       )}
 
       {tab === "activity" && (
@@ -743,6 +746,132 @@ function UsersIcon() {
   );
 }
 
+/** Full profile card in a modal: summary and top skills, no name, photo or employer. */
+function ProfileModal({
+  card,
+  onClose,
+  onOffer,
+}: {
+  card: { headline: string; summary: string | null; skills: string[]; fit: number | null };
+  onClose: () => void;
+  onOffer?: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Professional profile"
+        className="card flex max-h-[85vh] w-full flex-col gap-3 overflow-y-auto rounded-b-none p-5 sm:max-w-lg sm:rounded-b-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-overline mb-1">Professional</div>
+            <div className="text-base font-semibold break-words">{card.headline}</div>
+          </div>
+          {card.fit !== null && <span className="badge badge-success shrink-0">{card.fit}% fit</span>}
+        </div>
+        {card.summary ? (
+          <p className="m-0 whitespace-pre-line text-sm text-[var(--color-text-secondary)]">{card.summary}</p>
+        ) : (
+          <p className="m-0 text-sm text-[var(--color-text-tertiary)]">No summary yet.</p>
+        )}
+        {card.skills.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            <span className="w-full text-xs text-[var(--color-text-tertiary)]">Top skills</span>
+            {card.skills.map((s) => (
+              <span key={s} className="badge badge-neutral">{s}</span>
+            ))}
+          </div>
+        )}
+        <p className="m-0 text-xs text-[var(--color-text-tertiary)]">Name, photo, location and employer stay hidden.</p>
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className="btn btn-secondary btn-sm">Close</button>
+          {onOffer && (
+            <button type="button" onClick={onOffer} className="btn btn-primary btn-sm">Offer referral</button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Search professionals (open to referrals) by summary, role or skill. Verified givers only. */
+function ProfessionalSearch({ verified }: { verified: boolean }) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<CandidateCard[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<CandidateCard | null>(null);
+  const term = query.trim();
+
+  useEffect(() => {
+    if (!verified || term.length < 2) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await fetch(`/api/referrals/professionals?q=${encodeURIComponent(term)}`, { cache: "no-store" });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || "Search failed.");
+        if (!cancelled) setResults(json.results ?? []);
+      } catch (err: unknown) {
+        if (!cancelled) setError((err instanceof Error && err.message) || "Search failed.");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [term, verified]);
+
+  if (!verified) return null;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          if (e.target.value.trim().length < 2) {
+            setResults(null);
+            setError(null);
+          }
+        }}
+        placeholder="Search professionals by summary or skill, e.g. payments, Kubernetes"
+        className="input w-full min-h-11 sm:min-h-0"
+        aria-label="Search professionals by summary or skill"
+      />
+      {term.length >= 2 && loading && <p className="text-xs text-[var(--color-text-tertiary)]">Searching…</p>}
+      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {results !== null && term.length >= 2 && !loading && results.length === 0 && (
+        <p className="text-sm text-[var(--color-text-tertiary)]">No open professionals match &quot;{term}&quot;.</p>
+      )}
+      {results?.map((c) => (
+        <div key={c.id} className="card flex flex-col gap-2 p-4">
+          <div className="text-sm font-semibold break-words">{c.headline}</div>
+          {c.summary && <p className="m-0 line-clamp-3 text-sm text-[var(--color-text-secondary)]">{c.summary}</p>}
+          <div className="flex justify-end">
+            <button type="button" onClick={() => setViewing(c)} className="btn btn-secondary btn-sm">View profile</button>
+          </div>
+        </div>
+      ))}
+      {viewing && <ProfileModal card={viewing} onClose={() => setViewing(null)} />}
+    </div>
+  );
+}
+
 /** Giver-side: pick one of my company's open roles, or paste a job description, then see ranked candidates (PRD v2, B1 to B3). */
 function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered: (text: string) => void }) {
   const [roles, setRoles] = useState<OpenRole[] | null>(null);
@@ -759,6 +888,7 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<CandidateCard | null>(null);
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
 
@@ -964,7 +1094,7 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
               </span>
             )}
           </div>
-          {c.summary && <p className="m-0 text-sm text-[var(--color-text-secondary)]">{c.summary}</p>}
+          {c.summary && <p className="m-0 line-clamp-3 text-sm text-[var(--color-text-secondary)]">{c.summary}</p>}
           {c.skills.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs text-[var(--color-text-tertiary)]">Top skills:</span>
@@ -996,7 +1126,10 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
               </div>
             </div>
           ) : (
-            <div className="flex justify-end pt-1">
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setViewing(c)} className="btn btn-secondary btn-sm">
+                View profile
+              </button>
               <button type="button" onClick={() => { setOpenId(c.id); setNote(""); setError(null); }} className="btn btn-secondary btn-sm">
                 Offer referral
               </button>
@@ -1004,6 +1137,19 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
           )}
         </div>
       ))}
+      {viewing && (
+        <ProfileModal
+          card={viewing}
+          onClose={() => setViewing(null)}
+          onOffer={() => {
+            const id = viewing.id;
+            setViewing(null);
+            setOpenId(id);
+            setNote("");
+            setError(null);
+          }}
+        />
+      )}
     </div>
   );
 }
