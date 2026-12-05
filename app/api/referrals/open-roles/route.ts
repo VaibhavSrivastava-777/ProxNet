@@ -5,7 +5,7 @@ import { escapeLike } from "@/lib/supabase/escape-like";
 import { ROLE_WINDOW_DAYS } from "@/lib/referrals";
 
 // The scraper refreshes each listing's created_at every time it sees the posting. Roles it has not seen for this long are dropped.
-export const ROLE_FRESH_DAYS = 2;
+export const ROLE_FRESH_DAYS = 7;
 
 /** Open roles at the giver's own company (scraped listings), for the role picker (PRD v2, B1). */
 export async function GET() {
