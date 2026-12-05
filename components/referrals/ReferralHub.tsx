@@ -34,7 +34,9 @@ type Req = {
   giver: Person;
 };
 type OpenRole = { id: string; title: string; location: string | null; url: string | null };
-type CandidateCard = { id: string; headline: string; city: string | null; skills: string[]; fit: number | null };
+type PoolStats = { total: number; scored: number; unscored: number; belowMinimum: number; bestFit: number | null };
+type CandidateCard = { id: string; headline: string; skills: string[]; fit: number | null };
+type NearestCard = { id: string; headline: string; fit: number | null };
 type Hub = { balance: number; verified: boolean; creditCost: number; asSeeker: Req[]; asGiver: Req[] };
 type Tab = "find" | "candidates" | "activity";
 type ActivitySection = "for-you" | "sent";
@@ -752,6 +754,8 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
   const [jobUrl, setJobUrl] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<CandidateCard[] | null>(null);
   const [ranking, setRanking] = useState<{ available: boolean; minFit: number | null }>({ available: false, minFit: null });
+  const [pool, setPool] = useState<PoolStats | null>(null);
+  const [nearest, setNearest] = useState<NearestCard[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -793,6 +797,8 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
       if (!res.ok) throw new Error(json.error || "Could not load candidates.");
       setCandidates(json.candidates ?? []);
       setRanking({ available: !!json.rankingAvailable, minFit: json.minFitPercent ?? null });
+      setPool(json.pool ?? null);
+      setNearest(json.nearest ?? []);
       setActiveRole(json.roleTitle ?? body.role);
       setUsedDescription(!!json.usedDescription);
       setJobUrl(json.jobUrl ?? null);
@@ -833,6 +839,11 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
         Verify your work email to find candidates and offer referrals.
       </p>
     );
+  }
+
+  // Show the form only once the company's roles are known, so the input does not flash before the dropdown.
+  if (roles === null) {
+    return <p className="text-sm text-[var(--color-text-tertiary)]">Loading your company&apos;s roles…</p>;
   }
 
   const pasting = source === "paste";
@@ -907,11 +918,32 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
       )}
 
       {candidates !== null && candidates.length === 0 && (
-        <p className="text-sm text-[var(--color-text-tertiary)]">
-          {ranking.available && ranking.minFit
-            ? `No candidates at or above ${ranking.minFit}% fit for ${activeRole} yet. Try another role, or check back later.`
-            : `No candidates yet for ${activeRole}. Check back later.`}
-        </p>
+        <div className="flex flex-col gap-1 text-sm text-[var(--color-text-tertiary)]">
+          <p className="m-0">
+            {ranking.available && ranking.minFit
+              ? `No candidates at or above ${ranking.minFit}% fit for ${activeRole} yet.`
+              : `No candidates yet for ${activeRole}.`}
+          </p>
+          {pool && pool.total === 0 && <p className="m-0">No one has turned on &quot;Open to referrals&quot; yet.</p>}
+          {pool && pool.total > 0 && ranking.available && (
+            <p className="m-0 text-xs">
+              {pool.total} open to referrals · {pool.scored} scored · {pool.belowMinimum} below {ranking.minFit}%
+              {pool.unscored > 0 ? ` · ${pool.unscored} without a profile embedding` : ""}
+              {pool.bestFit !== null ? ` · best match ${pool.bestFit}%` : ""}
+            </p>
+          )}
+          {ranking.available && nearest.length > 0 && (
+            <div className="mt-2 flex flex-col gap-1 text-[var(--color-text-secondary)]">
+              <p className="m-0 text-xs font-semibold">Closest matches (below {ranking.minFit}%)</p>
+              {nearest.map((n, i) => (
+                <p key={n.id} className="m-0 text-sm">
+                  Profile {i + 1} · <span className="font-semibold">{n.fit}%</span>
+                  <span className="text-xs text-[var(--color-text-tertiary)]"> · {n.headline}</span>
+                </p>
+              ))}
+            </div>
+          )}
+        </div>
       )}
 
       {candidates !== null && candidates.length > 0 && ranking.available && ranking.minFit && (
@@ -925,7 +957,6 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="text-sm font-semibold break-words">{c.headline}</div>
-              <div className="text-xs text-[var(--color-text-secondary)]">{c.city || "City not set"}</div>
             </div>
             {c.fit !== null && (
               <span className="badge badge-success shrink-0" title="Estimated fit to this role">
