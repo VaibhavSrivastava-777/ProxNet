@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { refreshReferralProfile } from "@/lib/professional-summary";
+import { invalidateCachedUser } from "@/lib/user-cache";
 
 /**
  * Deletes the caller's resume (PRD v2, story A1): removes the stored file, the extracted text,
@@ -52,5 +53,6 @@ export async function DELETE() {
       .eq("id", user.id);
   }
 
+  invalidateCachedUser(user.id);
   return NextResponse.json({ ok: true });
 }

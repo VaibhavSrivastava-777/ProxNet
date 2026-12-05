@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/admin-session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { normalizeLinkedInUrl } from "@/lib/linkedin/normalize-url";
+import { invalidateCachedUser } from "@/lib/user-cache";
 
 async function requireAdmin() {
   const session = await getAdminSession();
@@ -71,6 +72,7 @@ export async function PATCH(
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  invalidateCachedUser(id);
   return NextResponse.json(data);
 }
 

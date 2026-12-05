@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/session";
 import { setVerifiedCompany } from "@/lib/work-email";
 import { alertAnalysesForNewInsider } from "@/lib/job-analysis";
 import { ensureCareerPortalForCompany } from "@/lib/career-config";
+import { invalidateCachedUser } from "@/lib/user-cache";
 
 /** Names the company for a verified professional on a new domain. Allowed once. */
 export async function POST(request: Request) {
@@ -12,6 +13,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}));
   const result = await setVerifiedCompany(user.id, body?.company);
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+  invalidateCachedUser(user.id);
   await alertAnalysesForNewInsider(result.company, user.id).catch((err) => console.error("Insider alert failed:", err));
   const company = result.company;
   after(() => ensureCareerPortalForCompany(company).catch((err) => console.error("Career portal setup failed:", err)));

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { invalidateCachedUser } from "@/lib/user-cache";
 
 export async function POST(request: Request) {
   const user = await getCurrentUser();
@@ -76,6 +77,7 @@ export async function POST(request: Request) {
       .from("users")
       .update({ profile_photo_url: photoUrl, updated_at: new Date().toISOString() })
       .eq("id", user.id);
+    invalidateCachedUser(user.id);
 
     return NextResponse.json({
       success: true,
