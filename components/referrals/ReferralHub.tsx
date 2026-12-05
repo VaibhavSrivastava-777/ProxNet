@@ -134,16 +134,15 @@ export function ReferralHub() {
         <div className="min-w-0">
           <h1 className="text-h2 m-0 max-sm:text-lg">Referrals</h1>
           <p className="text-caption m-0 max-sm:hidden">
-            Ask a professional at your target company. You pay 1 credit only when they accept.
+            {creditsOn
+              ? "Ask a professional at your target company. You pay 1 credit only when they accept."
+              : "Ask a professional at your target company."}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <Link href="/analyze" className="rounded-full px-3 py-1 text-sm font-semibold text-[var(--color-primary)] no-underline hover:bg-[var(--color-surface-hover)]">
             Check job fit
           </Link>
-          <div className="rounded-full bg-[var(--color-primary-subtle)] px-3 py-1 text-sm font-bold text-[var(--color-primary)]">
-            {hub ? `${hub.balance} credits` : ""}
-          </div>
         </div>
       </header>
 

@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import type { User } from "@/lib/types";
 import { WorkEmailVerification } from "@/components/verification/WorkEmailVerification";
 import { LocationAutocomplete } from "@/components/map/LocationAutocomplete";
-import { RechargeModal } from "@/components/RechargeModal";
 import { signOutAction } from "@/app/actions";
 import { cardSkills, cardSummary } from "@/lib/referrals-card";
 
@@ -24,9 +23,7 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
   const [jobTitle, setJobTitle] = useState(initialUser.job_title ?? "");
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
-  const [balance, setBalance] = useState<number | null>(null);
   const [referralsMade, setReferralsMade] = useState<number | null>(null);
-  const [showRecharge, setShowRecharge] = useState(false);
   const [officeQuery, setOfficeQuery] = useState(initialUser.office_name ?? "");
   const fileRef = useRef<HTMLInputElement>(null);
   const resumeRef = useRef<HTMLInputElement>(null);
@@ -41,10 +38,6 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
   const canOpenToReferrals = !!user.resume_url || !!user.resume_text?.trim() || !!user.about?.trim();
 
   useEffect(() => {
-    fetch("/api/referrals", { cache: "no-store" })
-      .then((r) => r.json() as Promise<{ balance?: number }>)
-      .then((j) => setBalance(j.balance ?? 0))
-      .catch(() => setBalance(null));
     fetch("/api/profile/stats", { cache: "no-store" })
       .then((r) => r.json() as Promise<{ referralsMade?: unknown }>)
       .then((j) => setReferralsMade(typeof j.referralsMade === "number" ? j.referralsMade : null))
@@ -472,13 +465,6 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
 
       {/* Footer links */}
       <div className="flex items-center justify-center gap-5 pt-2 text-sm">
-        <button
-          type="button"
-          onClick={() => setShowRecharge(true)}
-          className="cursor-pointer border-none bg-transparent p-0 font-semibold text-[var(--color-primary)]"
-        >
-          Add credits{balance === null ? "" : ` (${balance})`}
-        </button>
         <form action={signOutAction}>
           <button type="submit" className="cursor-pointer border-none bg-transparent p-0 font-semibold text-[var(--color-primary)]">
             Sign out
@@ -489,7 +475,6 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
         </Link>
       </div>
 
-      <RechargeModal isOpen={showRecharge} onClose={() => setShowRecharge(false)} walletBalance={balance} />
     </div>
   );
 }
