@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 // @ts-ignore
 import PDFParser from "pdf2json";
 import { normalizeLinkedInUrl } from "@/lib/linkedin/normalize-url";
+import { refreshStoredReferralProfile } from "@/lib/professional-summary";
 
 export async function POST(
   request: Request,
@@ -145,6 +146,8 @@ Do NOT include full_name or email. Return only the raw JSON object, no markdown 
       .single();
 
     if (updateError) throw updateError;
+
+    await refreshStoredReferralProfile(supabase, id);
 
     return NextResponse.json({
       success: true,

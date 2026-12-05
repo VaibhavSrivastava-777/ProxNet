@@ -48,6 +48,11 @@ export async function POST(request: Request) {
   for (const user of users) {
     try {
       const fields = await refreshReferralProfile(user, companyNames);
+      if (!fields) {
+        // The model was unavailable: the stored summary is kept, and this profile counts as not refreshed.
+        failed++;
+        continue;
+      }
       const { error: updateError } = await supabase.from("users").update(fields).eq("id", user.id);
       if (updateError) failed++;
       else count++;

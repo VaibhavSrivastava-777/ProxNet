@@ -43,6 +43,10 @@
     {
       "path": "/api/cron/referral-offer-nudges",
       "schedule": "20 3 * * *"
+    },
+    {
+      "path": "/api/cron/refresh-referral-summaries",
+      "schedule": "35 3 * * *"
     }
   ]
 }

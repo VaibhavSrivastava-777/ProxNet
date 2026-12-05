@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/admin-session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { normalizeLinkedInUrl } from "@/lib/linkedin/normalize-url";
+import { refreshStoredReferralProfile } from "@/lib/professional-summary";
 
 async function requireAdmin() {
   const session = await getAdminSession();
@@ -92,5 +93,6 @@ export async function POST(request: Request) {
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  await refreshStoredReferralProfile(supabase, data.id);
   return NextResponse.json(data);
 }

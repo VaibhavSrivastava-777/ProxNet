@@ -6,6 +6,7 @@ import { isSupabaseConfigured } from "./supabase/is-configured";
 import { awardPoints } from "./award-points";
 import type { User, UserVisibility } from "./types";
 import { cookies } from "next/headers";
+import { refreshStoredReferralProfile } from "@/lib/professional-summary";
 
 /**
  * Generate a unique 8-character invite code prefixed with "PX-".
@@ -186,6 +187,9 @@ export async function upsertOAuthUser(params: {
       .select("*")
       .single();
     if (error) throw error;
+    if (updates.job_title !== undefined) {
+      refreshStoredReferralProfile(supabase, existing.id).catch((e) => console.error("Summary refresh on sign-in failed:", e));
+    }
     await claimAnonymousRsvps(existing.id);
 
     // Auto-verify institute affiliation if email matches institute domain
@@ -247,6 +251,7 @@ export async function upsertOAuthUser(params: {
     .single();
   if (error) throw error;
 
+  refreshStoredReferralProfile(supabase, data.id).catch((e) => console.error("Summary refresh on signup failed:", e));
   await claimAnonymousRsvps(data.id);
 
   // Auto-verify institute affiliation if email matches institute domain

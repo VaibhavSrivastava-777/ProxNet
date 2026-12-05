@@ -213,18 +213,17 @@ export async function PATCH(request: Request) {
     (k) => body[k] !== undefined
   );
   if (summaryInputsChanged) {
-    Object.assign(
-      updates,
-      await refreshReferralProfile({
-        company: currentUser?.company,
-        full_name: body.full_name ?? currentUser?.full_name,
-        job_title: body.job_title ?? currentUser?.job_title,
-        tags: Array.isArray(body.tags) ? body.tags : currentUser?.tags,
-        about: body.about ?? currentUser?.about,
-        professional_bio: body.professional_bio ?? currentUser?.professional_bio,
-        resume_text: body.resume_text ?? currentUser?.resume_text,
-      })
-    );
+    const summaryFields = await refreshReferralProfile({
+      company: currentUser?.company,
+      full_name: body.full_name ?? currentUser?.full_name,
+      job_title: body.job_title ?? currentUser?.job_title,
+      tags: Array.isArray(body.tags) ? body.tags : currentUser?.tags,
+      about: body.about ?? currentUser?.about,
+      professional_bio: body.professional_bio ?? currentUser?.professional_bio,
+      resume_text: body.resume_text ?? currentUser?.resume_text,
+    });
+    // null means the model was unavailable: the stored summary and embedding stay as they are.
+    if (summaryFields) Object.assign(updates, summaryFields);
   }
 
   const { data, error } = await supabase
