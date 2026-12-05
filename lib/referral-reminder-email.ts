@@ -44,7 +44,7 @@ function buildBlocks(params: { firstName: string; gaps: ReadinessGap[]; profileU
     },
     {
       type: "p",
-      text: "If you refer: your company pays a referral bonus only when your candidate actually gets the job. You usually know very little about how strong that person is, so most referrals go nowhere and the effort is wasted.",
+      text: "If you refer: many companies pay their own employees a referral bonus, and yours may too. That bonus is paid by your company only when the person you refer actually gets the job. You usually know very little about how strong that person is, so most referrals go nowhere and the effort is wasted.",
     },
     {
       type: "p",
@@ -52,7 +52,7 @@ function buildBlocks(params: { firstName: string; gaps: ReadinessGap[]; profileU
     },
     {
       type: "p",
-      text: "ProxNet fixes both sides. Verified professionals see only strong, relevant candidates, ranked by fit for the role they are hiring for. They refer people likely to clear the process, which is a clearer, shorter path to the bonus. And if you are the candidate, the right insider finds you and sends an offer, so you skip the cold outreach.",
+      text: "ProxNet fixes both sides. Verified professionals see only strong, relevant candidates, ranked by fit for the role they are hiring for. They refer people likely to clear the process, which is a clearer, shorter path to their company's referral bonus. And if you are the candidate, the right insider finds you and sends an offer, so you skip the cold outreach.",
     },
     { type: "p", text: `This only works if your profile is complete. ${missingLine}` },
     { type: "list", items: steps, ordered: true },
