@@ -55,13 +55,3 @@ export function fitForCandidate(roleEmbedding: number[] | null, candidateEmbeddi
   if (!vec) return null;
   return similarityToPercent(cosineSimilarity(roleEmbedding, vec));
 }
-
-/** Skill tags that appear in the role text (title and description), case-insensitive, at most three. */
-export function strengthsFor(roleText: string, tags: unknown): string[] {
-  if (!Array.isArray(tags)) return [];
-  const role = roleText.toLowerCase();
-  return tags
-    .filter((t): t is string => typeof t === "string" && t.trim().length > 1)
-    .filter((t) => role.includes(t.trim().toLowerCase()))
-    .slice(0, 3);
-}

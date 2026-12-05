@@ -8,8 +8,8 @@ import {
   fitForCandidate,
   MAX_ROLE_TEXT,
   MIN_FIT_PERCENT,
-  strengthsFor,
 } from "@/lib/referrals-fit";
+import { cardSkills, cardSummary } from "@/lib/referrals-card";
 import { escapeLike } from "@/lib/supabase/escape-like";
 
 const MAX_CANDIDATES = 50;
@@ -85,7 +85,7 @@ export async function POST(request: Request) {
 
   const { data: people, error } = await supabase
     .from("users")
-    .select("id, company, job_title, tags, embedding")
+    .select("id, company, job_title, professional_bio, about, tags, embedding")
     .eq("open_to_referrals", true)
     .eq("is_active", true)
     .eq("is_blocked", false)
@@ -112,7 +112,8 @@ export async function POST(request: Request) {
     .map((p) => ({
       id: p.id,
       headline: p.job_title || "Professional",
-      skills: strengthsFor(roleText, p.tags),
+      summary: cardSummary(p.professional_bio, p.about),
+      skills: cardSkills(p.tags),
       fit: fitForCandidate(roleEmbedding, p.embedding),
     }));
 

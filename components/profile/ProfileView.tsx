@@ -8,6 +8,7 @@ import { WorkEmailVerification } from "@/components/verification/WorkEmailVerifi
 import { LocationAutocomplete } from "@/components/map/LocationAutocomplete";
 import { RechargeModal } from "@/components/RechargeModal";
 import { signOutAction } from "@/app/actions";
+import { cardSkills, cardSummary } from "@/lib/referrals-card";
 
 type Notice = { kind: "ok" | "err"; text: string } | null;
 
@@ -311,7 +312,17 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
           <div className="rounded-[var(--radius-md)] bg-[var(--color-surface-secondary)] p-3">
             <div className="text-overline mb-1">What givers see</div>
             <div className="text-sm font-semibold">{user.job_title || "Your designation"}</div>
-            <div className="text-xs text-[var(--color-text-secondary)]">
+            {cardSummary(user.professional_bio, user.about) && (
+              <p className="m-0 mt-1 text-sm text-[var(--color-text-secondary)]">{cardSummary(user.professional_bio, user.about)}</p>
+            )}
+            {cardSkills(user.tags).length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {cardSkills(user.tags).map((s) => (
+                  <span key={s} className="badge badge-neutral">{s}</span>
+                ))}
+              </div>
+            )}
+            <div className="mt-2 text-xs text-[var(--color-text-secondary)]">
               Name, photo, location and employer hidden
             </div>
           </div>
