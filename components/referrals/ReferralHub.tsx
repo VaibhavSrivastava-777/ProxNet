@@ -35,7 +35,7 @@ type Req = {
 };
 type OpenRole = { id: string; title: string; location: string | null; url: string | null };
 type PoolStats = { total: number; scored: number; unscored: number; belowMinimum: number; bestFit: number | null };
-type CandidateCard = { id: string; headline: string; city: string | null; skills: string[]; fit: number | null };
+type CandidateCard = { id: string; headline: string; skills: string[]; fit: number | null };
 type Hub = { balance: number; verified: boolean; creditCost: number; asSeeker: Req[]; asGiver: Req[] };
 type Tab = "find" | "candidates" | "activity";
 type ActivitySection = "for-you" | "sent";
@@ -943,7 +943,6 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="text-sm font-semibold break-words">{c.headline}</div>
-              <div className="text-xs text-[var(--color-text-secondary)]">{c.city || "City not set"}</div>
             </div>
             {c.fit !== null && (
               <span className="badge badge-success shrink-0" title="Estimated fit to this role">
