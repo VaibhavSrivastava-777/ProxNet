@@ -23,13 +23,23 @@ export function useTheme() {
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>("system");
   const [resolved, setResolved] = useState<"light" | "dark">("light");
+  // Wait for the saved theme before applying anything, so the default "system"
+  // value never overwrites the theme the inline script already set.
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    const stored = localStorage.getItem("proxnet-theme") as Theme | null;
+    let stored: Theme | null = null;
+    try {
+      stored = localStorage.getItem("proxnet-theme") as Theme | null;
+    } catch {
+      // Storage can be blocked. Fall back to the system theme.
+    }
     if (stored) setThemeState(stored);
+    setReady(true);
   }, []);
 
   useEffect(() => {
+    if (!ready) return;
     function resolve() {
       if (theme === "system") {
         const sys = window.matchMedia("(prefers-color-scheme: dark)").matches
@@ -50,7 +60,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     };
     mq.addEventListener("change", handler);
     return () => mq.removeEventListener("change", handler);
-  }, [theme]);
+  }, [theme, ready]);
 
   function setTheme(t: Theme) {
     setThemeState(t);

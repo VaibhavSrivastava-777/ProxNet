@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { isProfileIncomplete, calculateProfileCompleteness } from "@/lib/profile-validation";
 import { RechargeModal } from "@/components/RechargeModal";
+import { WelcomeBox } from "@/components/WelcomeBox";
 import { SHOW_OTHER_FEATURES } from "@/lib/features";
 import { playNotificationSound, unlockAudioContext, getSoundTypeForNotification, SoundType } from "@/lib/sound";
 import { SmartAppBanner } from "./SmartAppBanner";
@@ -1558,6 +1559,8 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
           </div>
         </div>
       )}
+
+      {session && <WelcomeBox />}
 
       {/* Real-time In-App Toasts List */}
       <div className="fixed bottom-20 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
