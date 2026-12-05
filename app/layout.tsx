@@ -80,6 +80,7 @@ export const metadata: Metadata = {
 import { PreventZoom } from "@/components/PreventZoom";
 import { PullToRefresh } from "@/components/PullToRefresh";
 import { GoogleAnalytics } from "@/components/GoogleAnalytics";
+import { ReferralReadinessPrompt } from "@/components/referrals/ReferralReadinessPrompt";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -106,6 +107,7 @@ export default function RootLayout({
         <PreventZoom />
         <ThemeProvider>
           <Nav />
+          <ReferralReadinessPrompt />
           <PullToRefresh>
             <Suspense fallback={<main className="main-content">{children}</main>}>
               <BlockUserWrapper>
