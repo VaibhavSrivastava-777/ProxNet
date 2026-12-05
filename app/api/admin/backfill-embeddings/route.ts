@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/admin-session";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-export async function POST() {
+export async function POST(request: Request) {
   const session = await getAdminSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -11,13 +11,27 @@ export async function POST() {
 
   if (!OPENAI_KEY) return NextResponse.json({ error: "Missing OpenAI Key" }, { status: 500 });
 
-  const { data: users, error } = await supabase
+  // Default: only profiles with no embedding yet. ?all=true regenerates every profile (e.g. after changing the text used).
+  // Batches: ?limit=25 (max 100) per call, and ?after=<id> from the previous response's nextAfter.
+  // Repeat until done is false, so one call never runs long enough to time out.
+  const params = new URL(request.url).searchParams;
+  const regenerateAll = params.get("all") === "true";
+  const limit = Math.min(100, Math.max(1, Number(params.get("limit")) || 25));
+  const after = params.get("after");
+
+  let query = supabase
     .from("users")
     .select("id, full_name, company, job_title, about, resume_text")
-    .is("embedding", null)
-    .eq("is_active", true);
+    .eq("is_active", true)
+    .order("id", { ascending: true })
+    .limit(limit + 1);
+  if (!regenerateAll) query = query.is("embedding", null);
+  if (after) query = query.gt("id", after);
+  const { data: fetched, error } = await query;
 
-  if (error || !users) return NextResponse.json({ error: "Error fetching users" }, { status: 500 });
+  if (error || !fetched) return NextResponse.json({ error: "Error fetching users" }, { status: 500 });
+  const hasMore = fetched.length > limit;
+  const users = fetched.slice(0, limit);
 
   let successCount = 0;
 
@@ -45,5 +59,11 @@ export async function POST() {
     }
   }
 
-  return NextResponse.json({ success: true, count: successCount, total: users.length });
+  return NextResponse.json({
+    success: true,
+    count: successCount,
+    total: users.length,
+    done: !hasMore,
+    nextAfter: hasMore ? users[users.length - 1]?.id ?? null : null,
+  });
 }

@@ -36,6 +36,8 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
   const initial = (user.full_name || "?").charAt(0).toUpperCase();
   // Derived from the user object, so a failed save leaves the switch where it was.
   const openToReferrals = user.open_to_referrals === true;
+  // Matching needs text: a resume or an About section (PRD v2, option 1).
+  const canOpenToReferrals = !!user.resume_url || !!user.resume_text?.trim() || !!user.about?.trim();
 
   useEffect(() => {
     fetch("/api/referrals", { cache: "no-store" })
@@ -274,7 +276,11 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
           <div className="min-w-0">
             <div className="text-sm font-semibold">Open to referrals</div>
             <div className="text-xs text-[var(--color-text-tertiary)]">
-              {openToReferrals ? "Givers can see an anonymous card for you" : "Hidden from givers"}
+              {openToReferrals
+                ? "Givers can see an anonymous card for you"
+                : canOpenToReferrals
+                  ? "Hidden from givers"
+                  : "Upload a resume or add an About section to turn this on"}
             </div>
           </div>
           <button
@@ -282,7 +288,7 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
             role="switch"
             aria-checked={openToReferrals}
             aria-label="Open to referrals"
-            disabled={busy}
+            disabled={busy || (!openToReferrals && !canOpenToReferrals)}
             onClick={() =>
               save(
                 { open_to_referrals: !openToReferrals },
