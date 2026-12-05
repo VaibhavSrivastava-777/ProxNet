@@ -3,21 +3,11 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { User } from "@/lib/types";
+import { referralReadinessGaps } from "@/lib/referrals-readiness";
 
 import { UserForm } from "./UserForm";
 
-type FilterType = "all" | "missing_embedding" | "incomplete_profile" | "missing_locality" | "blocked";
-
-function isVectorReady(u: User): boolean {
-  if (u.has_embedding !== undefined) return Boolean(u.has_embedding);
-  if (!u.embedding) return false;
-  if (Array.isArray(u.embedding)) return u.embedding.length > 0;
-  if (typeof u.embedding === "string") {
-    const trimmed = (u.embedding as string).trim();
-    return trimmed.length > 2 && trimmed !== "[]" && trimmed !== "null";
-  }
-  return false;
-}
+type FilterType = "all" | "no_summary" | "not_ready" | "incomplete_profile" | "blocked";
 
 export function UserTable() {
   const [users, setUsers] = useState<User[]>([]);
@@ -101,18 +91,14 @@ export function UserTable() {
 
   // Client-side filtering on current page
   const filteredUsers = users.filter((u) => {
-    if (activeFilter === "missing_embedding") {
-      return !isVectorReady(u);
+    if (activeFilter === "no_summary") {
+      return !u.anonymous_summary;
     }
     if (activeFilter === "incomplete_profile") {
       return !u.full_name?.trim() || !u.company?.trim() || !u.job_title?.trim() || !u.email?.trim();
     }
-    if (activeFilter === "missing_locality") {
-      const hasHomeCoords = u.home_lat && u.home_lng;
-      const hasOfficeCoords = u.office_lat && u.office_lng;
-      const homeNeeds = hasHomeCoords && (!u.home_name || u.home_name.toLowerCase() === "home");
-      const officeNeeds = hasOfficeCoords && (!u.office_name || u.office_name.toLowerCase() === "office");
-      return homeNeeds || officeNeeds;
+    if (activeFilter === "not_ready") {
+      return referralReadinessGaps(u).length > 0;
     }
     if (activeFilter === "blocked") {
       return u.is_blocked;
@@ -165,14 +151,14 @@ export function UserTable() {
           All Users
         </button>
         <button
-          onClick={() => setActiveFilter("missing_embedding")}
+          onClick={() => setActiveFilter("no_summary")}
           className={`px-3 py-1 rounded-full font-medium transition-all whitespace-nowrap flex items-center gap-1 ${
-            activeFilter === "missing_embedding"
+            activeFilter === "no_summary"
               ? "bg-amber-600 text-white shadow-sm"
               : "bg-amber-500/10 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20"
           }`}
         >
-          <span>🟡</span> Missing AI Vector
+          <span>✍️</span> No summary
         </button>
         <button
           onClick={() => setActiveFilter("incomplete_profile")}
@@ -185,14 +171,14 @@ export function UserTable() {
           <span>🔴</span> Incomplete Profile
         </button>
         <button
-          onClick={() => setActiveFilter("missing_locality")}
+          onClick={() => setActiveFilter("not_ready")}
           className={`px-3 py-1 rounded-full font-medium transition-all whitespace-nowrap flex items-center gap-1 ${
-            activeFilter === "missing_locality"
+            activeFilter === "not_ready"
               ? "bg-blue-600 text-white shadow-sm"
               : "bg-blue-500/10 text-blue-700 dark:text-blue-400 hover:bg-blue-500/20"
           }`}
         >
-          <span>📍</span> Ungeocoded Locality
+          <span>🎯</span> Not ready for referrals
         </button>
         <button
           onClick={() => setActiveFilter("blocked")}
@@ -220,8 +206,7 @@ export function UserTable() {
                 <tr>
                   <th className="px-4 py-3 font-semibold uppercase tracking-wider text-[10px]">User</th>
                   <th className="px-4 py-3 font-semibold uppercase tracking-wider text-[10px]">Company &amp; Role</th>
-                  <th className="px-4 py-3 font-semibold uppercase tracking-wider text-[10px]">Match Readiness</th>
-                  <th className="px-4 py-3 font-semibold uppercase tracking-wider text-[10px]">Locality</th>
+                  <th className="px-4 py-3 font-semibold uppercase tracking-wider text-[10px]">Referral Readiness</th>
                   <th className="px-4 py-3 font-semibold uppercase tracking-wider text-[10px]">Contact</th>
                   <th className="px-4 py-3 font-semibold uppercase tracking-wider text-[10px] text-right">Actions</th>
                 </tr>
@@ -229,15 +214,15 @@ export function UserTable() {
               <tbody className="divide-y divide-[var(--color-border-light)]">
                 {filteredUsers.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-[var(--color-text-tertiary)]">
+                    <td colSpan={5} className="px-4 py-8 text-center text-[var(--color-text-tertiary)]">
                       No users match "{query}" or current filter.
                     </td>
                   </tr>
                 ) : (
                   filteredUsers.map((u) => {
-                    const hasEmbedding = isVectorReady(u);
-                    const isProfileComplete = !!(u.full_name?.trim() && u.company?.trim() && u.job_title?.trim() && u.email?.trim());
-                    const locality = u.home_name || u.office_name || (u.home_lat ? "GPS Coordinate" : "None");
+                    const gaps = referralReadinessGaps(u);
+                    const hasSummary = !!u.anonymous_summary;
+                    const isOpen = u.open_to_referrals === true;
 
                     return (
                       <tr key={u.id} className="hover:bg-[var(--color-surface-hover)]/40 transition-colors">
@@ -260,31 +245,17 @@ export function UserTable() {
                           <div className="flex flex-col gap-1 text-[10px]">
                             <span
                               className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-medium w-fit ${
-                                hasEmbedding
-                                  ? "bg-emerald-500/10 text-emerald-600"
-                                  : "bg-amber-500/10 text-amber-600 font-semibold"
-                              }`}
-                            >
-                              <span>{hasEmbedding ? "🟢" : "🟡"}</span>
-                              {hasEmbedding ? "Vector Ready" : "Missing Vector"}
-                            </span>
-                            <span
-                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-medium w-fit ${
-                                isProfileComplete
+                                gaps.length === 0
                                   ? "bg-emerald-500/10 text-emerald-600"
                                   : "bg-rose-500/10 text-rose-600 font-semibold"
                               }`}
                             >
-                              <span>{isProfileComplete ? "🟢" : "🔴"}</span>
-                              {isProfileComplete ? "100% Profile" : "Incomplete Info"}
+                              <span>{gaps.length === 0 ? "🟢" : "🔴"}</span>
+                              {gaps.length === 0 ? "Ready" : `Missing ${gaps.length}`}
                             </span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-[var(--color-text-secondary)] text-[11px]">
-                          <div className="flex items-center gap-1">
-                            <span>📍</span>
-                            <span className="truncate max-w-[130px]" title={locality}>
-                              {locality}
+                            <span className="text-[var(--color-text-tertiary)]">
+                              {isOpen ? "Open to referrals" : "Not open"} · {hasSummary ? "Summary ✓" : "No summary"}
+                              {u.work_email_verified_at ? " · Verified" : ""}
                             </span>
                           </div>
                         </td>
