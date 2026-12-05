@@ -54,6 +54,7 @@ export interface User {
   open_to_referrals?: boolean;
   anonymous_summary?: string | null;
   anonymous_summary_at?: string | null;
+  referral_reminder_sent_at?: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -2,7 +2,6 @@
 
 import { useState, useRef, useEffect, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { LocationPicker } from "@/components/map/LocationPicker";
 import { AutocompleteInput } from "@/components/ui/AutocompleteInput";
 import type { User } from "@/lib/types";
 import { formatLinkedInUrl } from "@/lib/linkedin/normalize-url";
@@ -778,11 +777,11 @@ export function UserForm({ user, onSuccess }: Props) {
             <input
               className="input"
               value={form.anonymous_name}
-              placeholder="e.g. Neighbour-1234"
+              placeholder="e.g. Professional-1234"
               onChange={(e) => setForm({ ...form, anonymous_name: e.target.value })}
             />
             <p className="text-[10px] text-[var(--color-text-secondary)] mt-1">
-              Used on the local forum feed for anonymous posts.
+              Shown instead of your name in anonymous chats.
             </p>
           </div>
 
@@ -846,42 +845,6 @@ export function UserForm({ user, onSuccess }: Props) {
               }
             />
           </div>
-        </div>
-      </CollapsibleSection>
-
-      {/* ── 4. Section: Proximity Locations (Resembling Profile page) ── */}
-      <CollapsibleSection icon={MapPinIcon} title="Proximity Locations" defaultOpen>
-        <div className="space-y-4">
-          <div>
-            <label className="label">Default active location</label>
-            <select
-              className="input w-full py-2 text-xs rounded-lg"
-              value={form.active_location}
-              onChange={(e) =>
-                setForm({ ...form, active_location: e.target.value as typeof form.active_location })
-              }
-              style={{ color: "var(--color-text)", backgroundColor: "var(--color-surface-secondary)" }}
-            >
-              <option value="home">Home Location</option>
-              <option value="office">Office Location</option>
-              <option value="current">Current Location</option>
-            </select>
-          </div>
-
-          <LocationPicker
-            legend="Home location"
-            lat={form.home_lat}
-            lng={form.home_lng}
-            autoCapture={!user}
-            onChange={(home_lat, home_lng) => setForm({ ...form, home_lat, home_lng })}
-          />
-
-          <LocationPicker
-            legend="Office location"
-            lat={form.office_lat}
-            lng={form.office_lng}
-            onChange={(office_lat, office_lng) => setForm({ ...form, office_lat, office_lng })}
-          />
         </div>
       </CollapsibleSection>
 
