@@ -9,10 +9,6 @@
       "schedule": "30 3 * * 4"
     },
     {
-      "path": "/api/cron/job-matches",
-      "schedule": "30 4 * * *"
-    },
-    {
       "path": "/api/cron/scrape-user-targets",
       "schedule": "30 0 * * *"
     },
@@ -35,10 +31,6 @@
     {
       "path": "/api/cron/scrape-network-and-competitors",
       "schedule": "0 1 * * *"
-    },
-    {
-      "path": "/api/cron/daily-proximity-digest",
-      "schedule": "0 4 * * *"
     },
     {
       "path": "/api/cron/daily-analysis-report",
