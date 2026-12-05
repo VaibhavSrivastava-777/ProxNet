@@ -15,6 +15,8 @@ import { escapeLike } from "@/lib/supabase/escape-like";
 const MAX_CANDIDATES = 50;
 // Candidates scored per request. Each profile embedding is 1,536 numbers, so this also bounds response work.
 const MAX_SCORED = 200;
+// Closest profiles shown when no one reaches the minimum fit.
+const NEAREST_COUNT = 3;
 
 /**
  * Anonymous candidates for a verified giver (PRD v2, B2), ranked by fit to a role.
@@ -120,16 +122,21 @@ export async function POST(request: Request) {
   // Hidden on purpose: scored below the minimum. With ranking unavailable, nothing is hidden.
   const belowMinimum = rankingAvailable ? scoredAll.filter((c) => (c.fit as number) < MIN_FIT_PERCENT).length : 0;
 
-  const scored = all
+  const sortedByFit = [...all].sort((a, b) => (b.fit ?? 0) - (a.fit ?? 0));
+  const scored = sortedByFit
     .filter((c) => !rankingAvailable || (c.fit !== null && c.fit >= MIN_FIT_PERCENT))
-    .sort((a, b) => (b.fit ?? 0) - (a.fit ?? 0))
     .slice(0, MAX_CANDIDATES);
+  // When nobody reaches the minimum, the closest profiles (below it) are shown for reference.
+  const nearest = rankingAvailable
+    ? sortedByFit.filter((c) => c.fit !== null).slice(0, NEAREST_COUNT)
+    : [];
 
   return NextResponse.json({
     roleTitle,
     usedDescription: description.length > 0,
     jobUrl,
     candidates: scored,
+    nearest,
     rankingAvailable,
     minFitPercent: rankingAvailable ? MIN_FIT_PERCENT : null,
     // Diagnostics for the empty state: how the pool scored.

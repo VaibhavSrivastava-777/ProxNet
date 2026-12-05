@@ -36,6 +36,7 @@ type Req = {
 type OpenRole = { id: string; title: string; location: string | null; url: string | null };
 type PoolStats = { total: number; scored: number; unscored: number; belowMinimum: number; bestFit: number | null };
 type CandidateCard = { id: string; headline: string; skills: string[]; fit: number | null };
+type NearestCard = { id: string; headline: string; fit: number | null };
 type Hub = { balance: number; verified: boolean; creditCost: number; asSeeker: Req[]; asGiver: Req[] };
 type Tab = "find" | "candidates" | "activity";
 type ActivitySection = "for-you" | "sent";
@@ -754,6 +755,7 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
   const [candidates, setCandidates] = useState<CandidateCard[] | null>(null);
   const [ranking, setRanking] = useState<{ available: boolean; minFit: number | null }>({ available: false, minFit: null });
   const [pool, setPool] = useState<PoolStats | null>(null);
+  const [nearest, setNearest] = useState<NearestCard[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -796,6 +798,7 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
       setCandidates(json.candidates ?? []);
       setRanking({ available: !!json.rankingAvailable, minFit: json.minFitPercent ?? null });
       setPool(json.pool ?? null);
+      setNearest(json.nearest ?? []);
       setActiveRole(json.roleTitle ?? body.role);
       setUsedDescription(!!json.usedDescription);
       setJobUrl(json.jobUrl ?? null);
@@ -928,6 +931,17 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
               {pool.unscored > 0 ? ` · ${pool.unscored} without a profile embedding` : ""}
               {pool.bestFit !== null ? ` · best match ${pool.bestFit}%` : ""}
             </p>
+          )}
+          {ranking.available && nearest.length > 0 && (
+            <div className="mt-2 flex flex-col gap-1 text-[var(--color-text-secondary)]">
+              <p className="m-0 text-xs font-semibold">Closest matches (below {ranking.minFit}%)</p>
+              {nearest.map((n, i) => (
+                <p key={n.id} className="m-0 text-sm">
+                  Profile {i + 1} · <span className="font-semibold">{n.fit}%</span>
+                  <span className="text-xs text-[var(--color-text-tertiary)]"> · {n.headline}</span>
+                </p>
+              ))}
+            </div>
           )}
         </div>
       )}
