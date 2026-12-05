@@ -24,6 +24,9 @@ export const OFFER_PENDING_CAP_PER_SEEKER = 5;
 export const OFFER_EXPIRY_DAYS = 7;
 export const OFFER_NOTE_MAX = 200;
 
+/** Only scraped postings from this many days back are offered as roles (PRD v2, B1). */
+export const ROLE_WINDOW_DAYS = 30;
+
 export function normalizeCompany(name: string | null | undefined): string {
   return (name ?? "").trim().toLowerCase();
 }
