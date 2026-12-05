@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/session";
 import { confirmWorkEmailCode } from "@/lib/work-email";
 import { alertAnalysesForNewInsider } from "@/lib/job-analysis";
 import { ensureCareerPortalForCompany } from "@/lib/career-config";
+import { invalidateCachedUser } from "@/lib/user-cache";
 
 export async function POST(request: Request) {
   const user = await getCurrentUser();
@@ -11,6 +12,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}));
   const result = await confirmWorkEmailCode(user.id, body?.code);
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+  invalidateCachedUser(user.id);
   if (result.company) {
     await alertAnalysesForNewInsider(result.company, user.id).catch((err) => console.error("Insider alert failed:", err));
     const company = result.company;

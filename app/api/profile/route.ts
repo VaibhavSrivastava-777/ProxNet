@@ -8,6 +8,7 @@ import { isProfileIncomplete, calculateProfileCompleteness } from "@/lib/profile
 import { initiateWelcomeMessage } from "@/lib/ai-chat";
 import { reverseGeocodeGoogle as reverseGeocode } from "@/lib/geocode";
 import { refreshReferralProfile } from "@/lib/professional-summary";
+import { invalidateCachedUser } from "@/lib/user-cache";
 
 async function reverseGeocodeNominatim(lat: number, lng: number): Promise<string | null> {
   try {
@@ -235,6 +236,7 @@ export async function PATCH(request: Request) {
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  invalidateCachedUser(user.id);
 
   const responseData = {
     ...data,

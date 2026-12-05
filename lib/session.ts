@@ -4,9 +4,15 @@ import { getAdminSession, getNonAdminSession } from "./admin-session";
 import { createAdminClient } from "./supabase/admin";
 import { isSupabaseConfigured } from "./supabase/is-configured";
 import type { User } from "./types";
+import { getCachedUser, setCachedUser } from "./user-cache";
 
 export async function getCurrentUser(): Promise<User | null> {
   const session = await auth();
+  const sessionUserId = (session?.user as { id?: string } | undefined)?.id;
+  if (session?.user && sessionUserId) {
+    const cached = getCachedUser(sessionUserId);
+    if (cached) return cached;
+  }
   if (session?.user) {
     let user: User | null = null;
     if (session.user.linkedinSub) {
@@ -35,6 +41,7 @@ export async function getCurrentUser(): Promise<User | null> {
           }
         }
       }
+      if (sessionUserId) setCachedUser(sessionUserId, user);
       return user;
     }
   }
