@@ -1,7 +1,8 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { confirmWorkEmailCode } from "@/lib/work-email";
 import { alertAnalysesForNewInsider } from "@/lib/job-analysis";
+import { ensureCareerPortalForCompany } from "@/lib/career-config";
 
 export async function POST(request: Request) {
   const user = await getCurrentUser();
@@ -12,6 +13,8 @@ export async function POST(request: Request) {
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
   if (result.company) {
     await alertAnalysesForNewInsider(result.company, user.id).catch((err) => console.error("Insider alert failed:", err));
+    const company = result.company;
+    after(() => ensureCareerPortalForCompany(company).catch((err) => console.error("Career portal setup failed:", err)));
   }
   return NextResponse.json({ ok: true, domain: result.domain, company: result.company });
 }

@@ -103,11 +103,13 @@ async function handleScrape(request: Request) {
               scrape_notes: "Auto-discovered pioneer ProxNet company"
             }, { onConflict: "company_name" });
           } else {
+            // No verified careers URL: leave it unmapped for an admin to enter the real one.
+            // Never guess a URL (e.g. <company>.com/careers), it is often wrong.
             await supabase.from("company_ats_config").upsert({
               company_name: comp,
-              provider: "custom",
-              board_token_or_url: `https://www.${comp.toLowerCase().replace(/[^a-z0-9]/g, "")}.com/careers`,
-              scrape_notes: "Pioneer company pending career portal mapping"
+              provider: "none",
+              board_token_or_url: "none",
+              scrape_notes: "Career portal not found automatically; admin to add the real careers URL"
             }, { onConflict: "company_name" });
           }
         } catch (e) {}
@@ -117,7 +119,22 @@ async function handleScrape(request: Request) {
     console.warn("[scrape-network-and-competitors] Pioneer auto-seed notice:", err.message);
   }
 
-  // Step 2: Fetch all valid scrape targets from company_ats_config
+  // Step 2: Fetch valid scrape targets from company_ats_config, restricted to ProxNet member companies
+  const { data: memberRows, error: memberErr } = await supabase
+    .from("users")
+    .select("company")
+    .not("company", "is", null);
+
+  if (memberErr) {
+    return NextResponse.json({ error: memberErr.message }, { status: 500 });
+  }
+
+  const memberCompanyKeys = new Set(
+    (memberRows || [])
+      .map(u => (u.company as string | null)?.trim().toLowerCase())
+      .filter((c): c is string => !!c)
+  );
+
   let query = supabase
     .from("company_ats_config")
     .select("*")
@@ -127,12 +144,15 @@ async function handleScrape(request: Request) {
     query = query.ilike("company_name", companyFilter);
   }
 
-  const { data: allConfigs, error: configErr } = await query;
+  const { data: candidateConfigs, error: configErr } = await query;
+  const allConfigs = (candidateConfigs || []).filter(c =>
+    memberCompanyKeys.has((c.company_name as string).trim().toLowerCase())
+  );
 
-  if (configErr || !allConfigs || allConfigs.length === 0) {
+  if (configErr || allConfigs.length === 0) {
     return NextResponse.json({
       success: true,
-      message: "No active scrapeable company configurations found.",
+      message: "No active scrapeable ProxNet company configurations found.",
       processed: 0,
     });
   }
@@ -172,6 +192,15 @@ async function handleScrape(request: Request) {
 
     const strategy = STRATEGIES[target.provider];
     if (!strategy) {
+      // Still record the attempt so "Last Scraped" is consistent across companies
+      await supabase
+        .from("company_ats_config")
+        .update({
+          scrape_notes: `No scraper strategy found for provider: ${target.provider}`,
+          last_scraped_at: new Date().toISOString(),
+        })
+        .eq("id", target.id);
+
       companyReports.push({
         company: target.company_name,
         provider: target.provider,
