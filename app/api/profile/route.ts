@@ -94,7 +94,18 @@ export async function PATCH(request: Request) {
   if (body.resume_text !== undefined) updates.resume_text = body.resume_text;
   if (body.profile_photo_url !== undefined) updates.profile_photo_url = body.profile_photo_url;
   if (body.tags !== undefined && Array.isArray(body.tags)) updates.tags = body.tags;
-  if (body.open_to_referrals !== undefined) updates.open_to_referrals = body.open_to_referrals === true;
+  if (body.open_to_referrals !== undefined) {
+    const wantsOpen = body.open_to_referrals === true;
+    const hasMatchText =
+      !!(body.resume_text ?? currentUser?.resume_text)?.trim() || !!(body.about ?? currentUser?.about)?.trim();
+    if (wantsOpen && !hasMatchText) {
+      return NextResponse.json(
+        { error: "Upload your resume or add an About section before you open to referrals." },
+        { status: 400 }
+      );
+    }
+    updates.open_to_referrals = wantsOpen;
+  }
 
   // Persist humble scrapbook attributes inside profile_digest (JSONB) to ensure zero schema cache errors
   const profileDigest = { ...(currentUser?.profile_digest || {}) };
