@@ -18,10 +18,9 @@ export async function GET() {
   
   if (configError) return NextResponse.json({ error: configError.message }, { status: 500 });
 
-  // Extract cron status and filter it out of standard configs
+  // Extract cron status; it is a system row, not a company config
   const cronStatusConfig = (configs || []).find(c => c.provider === "cron_status");
-  const filteredConfigs = (configs || []).filter(c => c.provider !== "cron_status");
-  
+
   let cronStatus = null;
   if (cronStatusConfig) {
     try {
@@ -29,7 +28,7 @@ export async function GET() {
     } catch (e) {}
   }
 
-  // Get all unique companies from users
+  // Get all unique companies from users (ProxNet members only)
   const { data: users, error: userError } = await supabase
     .from("users")
     .select("company")
@@ -37,9 +36,20 @@ export async function GET() {
 
   if (userError) return NextResponse.json({ error: userError.message }, { status: 500 });
 
-  // Compute available companies (ignoring system status row)
+  const memberCompanyKeys = new Set(
+    (users || [])
+      .map(u => (u.company as string | null)?.trim().toLowerCase())
+      .filter((c): c is string => !!c)
+  );
+
+  // Show only configs for companies that have ProxNet members
+  const filteredConfigs = (configs || []).filter(c =>
+    c.provider !== "cron_status" && memberCompanyKeys.has(c.company_name.trim().toLowerCase())
+  );
+
+  // Compute available companies (ProxNet companies without a config yet)
   const configuredCompanies = new Set(filteredConfigs.map(c => c.company_name.toLowerCase().trim()));
-  
+
   const allCompanies = Array.from(new Set(
     (users || [])
       .map(u => (u.company as string).trim())
