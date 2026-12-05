@@ -276,12 +276,13 @@ export async function PATCH(request: Request) {
               scrape_notes: "Auto-discovered pioneer company on profile update"
             }, { onConflict: "company_name" });
           } else {
-            const cleanDomain = rawCompany.toLowerCase().replace(/[^a-z0-9]/g, "");
+            // No verified careers URL: leave it unmapped for an admin to enter the real one.
+            // Never guess a URL (e.g. <company>.com/careers), it is often wrong.
             await supabase.from("company_ats_config").upsert({
               company_name: rawCompany,
-              provider: "custom",
-              board_token_or_url: `https://www.${cleanDomain || "company"}.com/careers`,
-              scrape_notes: "Pioneer company pending direct career portal"
+              provider: "none",
+              board_token_or_url: null,
+              scrape_notes: "Career portal not found automatically; admin to add the real careers URL"
             }, { onConflict: "company_name" });
           }
         }
