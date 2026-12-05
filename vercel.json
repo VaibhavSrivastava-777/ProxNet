@@ -50,7 +50,7 @@
     },
     {
       "path": "/api/cron/referral-offer-nudges",
-      "schedule": "15 * * * *"
+      "schedule": "20 3 * * *"
     }
   ]
 }

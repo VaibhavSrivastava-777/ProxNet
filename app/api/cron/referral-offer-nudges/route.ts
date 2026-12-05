@@ -7,7 +7,7 @@ export const maxDuration = 60;
 const HOUR = 3600 * 1000;
 
 /**
- * Hourly reminders for giver-initiated offers (PRD v2, E4).
+ * Daily reminders for giver-initiated offers (PRD v2, E4). Runs once a day (Vercel Hobby cron limit).
  *  - Unanswered after 24h: remind the candidate once.
  *  - Unanswered after 5 days: remind the candidate once more.
  *  - Unanswered after 7 days: the offer expires and the giver is told.
