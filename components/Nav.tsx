@@ -1,4 +1,6 @@
 import { auth } from "@/lib/auth";
+import { getCurrentUser } from "@/lib/session";
+import { referralReadinessGaps } from "@/lib/referrals-readiness";
 import { NavClient } from "./NavClient";
 import { Suspense } from "react";
 
@@ -26,12 +28,16 @@ function NavFallback() {
 
 async function NavInner() {
   const session = await auth();
-  
+  // Profile is complete when nothing the referral readiness check asks for is missing.
+  const user = session?.user ? await getCurrentUser() : null;
+  const profileComplete = !!user && referralReadinessGaps(user).length === 0;
+
   return (
     <NavClient
       session={!!session}
       userName={session?.user?.name || ""}
       userId={session?.user?.id || ""}
+      profileComplete={profileComplete}
     />
   );
 }

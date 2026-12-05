@@ -41,9 +41,10 @@ interface NavClientProps {
   session: boolean;
   userName: string;
   userId?: string;
+  profileComplete?: boolean;
 }
 
-export function NavClient({ session, userName, userId }: NavClientProps) {
+export function NavClient({ session, userName, userId, profileComplete = false }: NavClientProps) {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -1560,7 +1561,7 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
         </div>
       )}
 
-      {session && <WelcomeBox />}
+      {session && <WelcomeBox profileComplete={profileComplete} />}
 
       {/* Real-time In-App Toasts List */}
       <div className="fixed bottom-20 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
