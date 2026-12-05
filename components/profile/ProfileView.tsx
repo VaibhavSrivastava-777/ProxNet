@@ -312,7 +312,7 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
             <div className="text-overline mb-1">What givers see</div>
             <div className="text-sm font-semibold">{user.job_title || "Your designation"}</div>
             <div className="text-xs text-[var(--color-text-secondary)]">
-              {user.home_name || "Your city"} · Name, photo and employer hidden
+              Name, photo, location and employer hidden
             </div>
           </div>
         )}
