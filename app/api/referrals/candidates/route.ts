@@ -86,7 +86,7 @@ export async function POST(request: Request) {
 
   const { data: people, error } = await supabase
     .from("users")
-    .select("id, company, full_name, job_title, professional_bio, about, tags, embedding")
+    .select("id, company, full_name, job_title, anonymous_summary, tags, referral_embedding")
     .eq("open_to_referrals", true)
     .eq("is_active", true)
     .eq("is_blocked", false)
@@ -116,9 +116,9 @@ export async function POST(request: Request) {
     .map((p) => ({
       id: p.id,
       headline: p.job_title || "Professional",
-      summary: cardSummary(p.professional_bio, p.about, [p.company, p.full_name, ...companyNames]),
+      summary: cardSummary(p.anonymous_summary, [p.company, p.full_name, ...companyNames]),
       skills: cardSkills(p.tags),
-      fit: fitForCandidate(roleEmbedding, p.embedding),
+      fit: fitForCandidate(roleEmbedding, p.referral_embedding),
     }));
 
   const scoredAll = all.filter((c) => c.fit !== null);

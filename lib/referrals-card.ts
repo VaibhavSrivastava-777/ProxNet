@@ -35,15 +35,14 @@ export function redactIdentifiers(text: string, terms: Array<string | null | und
 }
 
 /**
- * Professional summary: the professional bio, else the About text, with identifiers removed and
- * shortened for the card. Pass the seeker's own company and name, plus company names to hide.
+ * The anonymous summary as givers see it. Empty when none has been written. A last redaction pass
+ * replaces the seeker's own company and name, and any known company, if they still appear.
  */
 export function cardSummary(
-  professionalBio: string | null | undefined,
-  about: string | null | undefined,
+  anonymousSummary: string | null | undefined,
   identifiers: Array<string | null | undefined> = []
 ): string | null {
-  const raw = (professionalBio ?? "").trim() || (about ?? "").trim();
+  const raw = (anonymousSummary ?? "").trim();
   if (!raw) return null;
   const text = redactIdentifiers(raw, identifiers);
   return text.length > CARD_SUMMARY_MAX ? `${text.slice(0, CARD_SUMMARY_MAX - 1).trimEnd()}…` : text;

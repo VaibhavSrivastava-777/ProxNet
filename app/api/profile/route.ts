@@ -7,6 +7,7 @@ import { normalizeLinkedInUrl } from "@/lib/linkedin/normalize-url";
 import { isProfileIncomplete, calculateProfileCompleteness } from "@/lib/profile-validation";
 import { initiateWelcomeMessage } from "@/lib/ai-chat";
 import { reverseGeocodeGoogle as reverseGeocode } from "@/lib/geocode";
+import { refreshReferralProfile } from "@/lib/professional-summary";
 
 async function reverseGeocodeNominatim(lat: number, lng: number): Promise<string | null> {
   try {
@@ -205,6 +206,25 @@ export async function PATCH(request: Request) {
         console.error("Failed to generate user embedding", e);
       }
     }
+  }
+
+  // Refresh the anonymous summary and referral embedding whenever the text it is written from changes.
+  const summaryInputsChanged = ["about", "resume_text", "professional_bio", "job_title", "tags"].some(
+    (k) => body[k] !== undefined
+  );
+  if (summaryInputsChanged) {
+    Object.assign(
+      updates,
+      await refreshReferralProfile({
+        company: currentUser?.company,
+        full_name: body.full_name ?? currentUser?.full_name,
+        job_title: body.job_title ?? currentUser?.job_title,
+        tags: Array.isArray(body.tags) ? body.tags : currentUser?.tags,
+        about: body.about ?? currentUser?.about,
+        professional_bio: body.professional_bio ?? currentUser?.professional_bio,
+        resume_text: body.resume_text ?? currentUser?.resume_text,
+      })
+    );
   }
 
   const { data, error } = await supabase

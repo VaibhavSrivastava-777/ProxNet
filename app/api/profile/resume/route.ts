@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { refreshReferralProfile } from "@/lib/professional-summary";
 
 /**
  * Deletes the caller's resume (PRD v2, story A1): removes the stored file, the extracted text,
@@ -37,6 +38,19 @@ export async function DELETE() {
     })
     .eq("id", user.id);
   if (updateErr) return NextResponse.json({ error: updateErr.message }, { status: 500 });
+
+  // Rebuild the anonymous summary from what remains (about, skills, role).
+  const { data: remaining } = await supabase
+    .from("users")
+    .select("job_title, tags, about, professional_bio, company, full_name")
+    .eq("id", user.id)
+    .single();
+  if (remaining) {
+    await supabase
+      .from("users")
+      .update(await refreshReferralProfile({ ...remaining, resume_text: null }))
+      .eq("id", user.id);
+  }
 
   return NextResponse.json({ ok: true });
 }
