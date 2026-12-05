@@ -6,6 +6,8 @@ import { WorkEmailVerification } from "@/components/verification/WorkEmailVerifi
 import { VerificationBadge } from "@/components/verification/VerificationBadge";
 import { ReferralSearch } from "@/components/referrals/ReferralSearch";
 
+const MAX_ROLE_TEXT = 4000;
+
 type Company = { key: string; name: string; count: number; verifiedCount: number; logoUrl: string | null };
 type Giver = { id: string; name: string; title: string | null; photo: string | null; verified: boolean };
 type Person = {
@@ -20,28 +22,38 @@ type Req = {
   seeker_id: string;
   giver_id: string;
   company: string;
-  status: "requested" | "declined" | "accepted" | "referral_posted" | "completed" | "expired";
+  status: "requested" | "declined" | "accepted" | "referral_posted" | "completed" | "expired" | "offered" | "withdrawn";
+  direction?: "seeker_initiated" | "giver_initiated";
+  role_title?: string | null;
+  note?: string | null;
+  remindersMuted?: boolean;
   thread_id: string | null;
   referral_link: string | null;
   created_at: string;
   seeker: Person;
   giver: Person;
 };
+type OpenRole = { id: string; title: string; location: string | null; url: string | null };
+type CandidateCard = { id: string; headline: string; city: string | null; skills: string[]; fit: number | null };
 type Hub = { balance: number; verified: boolean; creditCost: number; asSeeker: Req[]; asGiver: Req[] };
-type Tab = "find" | "incoming" | "mine";
+type Tab = "find" | "candidates" | "activity";
+type ActivitySection = "for-you" | "sent";
 type Notice = { kind: "ok" | "err"; text: string };
 
 const STATUS_TEXT: Record<Req["status"], string> = {
   requested: "Waiting for a response",
+  offered: "Offer sent. Waiting for a response.",
   declined: "Declined",
   accepted: "Accepted. Chat is open.",
   referral_posted: "Referral posted. Confirm once you have it.",
   completed: "Completed",
-  expired: "Expired. Credit refunded.",
+  expired: "Expired. No response in time.",
+  withdrawn: "Withdrawn.",
 };
 
 export function ReferralHub() {
   const [tab, setTab] = useState<Tab>("find");
+  const [activitySection, setActivitySection] = useState<ActivitySection>("for-you");
   const [hub, setHub] = useState<Hub | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -90,10 +102,29 @@ export function ReferralHub() {
     [loadHub]
   );
 
+  // Requests people sent me. Offers I sent live under Sent, not here.
   const incoming = (hub?.asGiver ?? []).filter(
-    (r) => r.status !== "declined" && r.status !== "completed" && r.status !== "expired"
+    (r) =>
+      r.direction !== "giver_initiated" &&
+      r.status !== "declined" &&
+      r.status !== "withdrawn" &&
+      r.status !== "completed" &&
+      r.status !== "expired"
   );
-  const pendingIncoming = incoming.filter((r) => r.status === "requested").length;
+  // Offers a giver made to me as a candidate, waiting for my answer.
+  const offersForMe = (hub?.asSeeker ?? []).filter((r) => r.direction === "giver_initiated" && r.status === "offered");
+  // Offers I sent as a giver (anonymous until the candidate accepts).
+  const offersSent = (hub?.asGiver ?? []).filter((r) => r.direction === "giver_initiated");
+  // My own requests, plus accepted offers I received (offers still waiting for me are under For you).
+  const sentToMe = (hub?.asSeeker ?? []).filter((r) => r.status !== "offered");
+
+  const withdraw = (id: string) => {
+    if (!window.confirm("Withdraw this referral? This closes it for both of you. You can request again later.")) return;
+    act(id, `/api/referrals/${id}/withdraw`, undefined, "Withdrawn.");
+  };
+  const pendingIncoming = incoming.filter((r) => r.status === "requested").length + offersForMe.length;
+  // Credits are off by default (PRD v2, section 7); the copy only mentions them when the server charges.
+  const creditsOn = (hub?.creditCost ?? 0) > 0;
 
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
@@ -131,17 +162,17 @@ export function ReferralHub() {
             <span className="hidden sm:inline">Find a referral</span>
             <span className="sm:hidden">Find</span>
           </TabButton>
-          <TabButton active={tab === "incoming"} onClick={() => setTab("incoming")} icon={<InboxIcon />}>
-            <span className="hidden sm:inline">Requests for me</span>
-            <span className="sm:hidden">For me</span>
+          <TabButton active={tab === "candidates"} onClick={() => setTab("candidates")} icon={<UsersIcon />}>
+            <span className="hidden sm:inline">Find candidates</span>
+            <span className="sm:hidden">Candidates</span>
+          </TabButton>
+          <TabButton active={tab === "activity"} onClick={() => setTab("activity")} icon={<InboxIcon />}>
+            Activity
             {pendingIncoming > 0 && (
               <span className="rounded-full bg-[var(--color-accent)] px-1.5 text-[11px] font-bold leading-4 text-white">
                 {pendingIncoming}
               </span>
             )}
-          </TabButton>
-          <TabButton active={tab === "mine"} onClick={() => setTab("mine")} icon={<SendIcon />}>
-            My requests
           </TabButton>
         </div>
       </nav>
@@ -170,32 +201,118 @@ export function ReferralHub() {
           verifiedOnly={verifiedOnly}
           onVerifiedOnlyChange={setVerifiedOnly}
           onRequest={(giverId) =>
-            act(giverId, "/api/referrals", { giverId }, "Request sent. You'll be charged 1 credit only if they accept.")
+            act(
+              giverId,
+              "/api/referrals",
+              { giverId },
+              creditsOn ? "Request sent. You'll be charged 1 credit only if they accept." : "Request sent."
+            )
           }
         />
       )}
 
-      {tab === "incoming" && (
-        <RequestList
-          empty="No requests for you right now."
-          requests={incoming}
-          role="giver"
-          canAccept={!!hub?.verified}
-          busyId={busyId}
-          onAccept={(id) => act(id, `/api/referrals/${id}/accept`, undefined, "Accepted. The seeker has been charged 1 credit.")}
-          onDecline={(id) => act(id, `/api/referrals/${id}/decline`, undefined, "Request declined.")}
-          onPost={(id, link) => act(id, `/api/referrals/${id}/post`, { link }, "Referral posted in the chat.")}
+      {tab === "candidates" && (
+        <CandidateFinder
+          verified={!!hub?.verified}
+          onOffered={(text) => {
+            setNotice({ kind: "ok", text });
+            loadHub();
+          }}
         />
       )}
 
-      {tab === "mine" && (
-        <RequestList
-          empty="You have not asked for any referrals yet."
-          requests={hub?.asSeeker ?? []}
-          role="seeker"
-          busyId={busyId}
-          onConfirm={(id) => act(id, `/api/referrals/${id}/confirm`, undefined, "Thanks. The professional has been credited.")}
-        />
+      {tab === "activity" && (
+        <div className="flex flex-col gap-4">
+          <div className="flex gap-1 self-start rounded-full bg-[var(--color-surface-hover)] p-1" role="tablist" aria-label="Activity">
+            {(
+              [
+                { key: "for-you", label: "For you" },
+                { key: "sent", label: "Sent" },
+              ] as const
+            ).map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                role="tab"
+                aria-selected={activitySection === s.key}
+                onClick={() => setActivitySection(s.key)}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  activitySection === s.key
+                    ? "bg-[var(--color-surface)] text-[var(--color-text)] shadow-sm"
+                    : "text-[var(--color-text-secondary)]"
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+
+          {activitySection === "for-you" ? (
+            <div className="flex flex-col gap-4">
+            {offersForMe.length > 0 && (
+              <OfferList
+                offers={offersForMe}
+                busyId={busyId}
+                onRespond={(id, action) =>
+                  act(
+                    id,
+                    `/api/referrals/${id}/respond`,
+                    { action },
+                    action === "accept" ? "Offer accepted. The chat is open." : "Offer declined."
+                  )
+                }
+                onMute={(id, muted) => act(id, `/api/referrals/${id}/mute`, { muted }, muted ? "Reminders muted." : "Reminders on.")}
+              />
+            )}
+            <RequestList
+              empty="No requests for you right now."
+              requests={incoming}
+              role="giver"
+              canAccept={!!hub?.verified}
+              creditsOn={creditsOn}
+              busyId={busyId}
+              onAccept={(id) =>
+                act(
+                  id,
+                  `/api/referrals/${id}/accept`,
+                  undefined,
+                  creditsOn ? "Accepted. The seeker has been charged 1 credit." : "Accepted. The chat is open."
+                )
+              }
+              onDecline={(id) => act(id, `/api/referrals/${id}/decline`, undefined, "Request declined.")}
+              onPost={(id, link) => act(id, `/api/referrals/${id}/post`, { link }, "Referral posted in the chat.")}
+              onWithdraw={withdraw}
+            />
+            </div>
+          ) : (
+            <div className="flex flex-col gap-4">
+              {offersSent.length > 0 && (
+                <OfferSentList
+                  offers={offersSent}
+                  busyId={busyId}
+                  onPost={(id, link) => act(id, `/api/referrals/${id}/post`, { link }, "Referral posted in the chat.")}
+                  onMute={(id, muted) => act(id, `/api/referrals/${id}/mute`, { muted }, muted ? "Reminders muted." : "Reminders on.")}
+                  onWithdraw={withdraw}
+                />
+              )}
+              <RequestList
+                empty="You have not asked for any referrals yet."
+                requests={sentToMe}
+                role="seeker"
+                busyId={busyId}
+                onConfirm={(id) =>
+                  act(
+                    id,
+                    `/api/referrals/${id}/confirm`,
+                    undefined,
+                    creditsOn ? "Thanks. The professional has been credited." : "Thanks. Referral confirmed."
+                  )
+                }
+                onWithdraw={withdraw}
+              />
+            </div>
+          )}
+        </div>
       )}
     </div>
   );
@@ -452,26 +569,33 @@ function CompanyBrowse({
   );
 }
 
+/** Statuses a party can still withdraw from (PRD follow-up: withdraw releases the seeker's slot). */
+const WITHDRAWABLE_STATUSES: Req["status"][] = ["requested", "offered", "accepted", "referral_posted"];
+
 function RequestList({
   requests,
   role,
   empty,
   canAccept = false,
+  creditsOn = false,
   busyId,
   onAccept,
   onDecline,
   onPost,
   onConfirm,
+  onWithdraw,
 }: {
   requests: Req[];
   role: "giver" | "seeker";
   empty: string;
   canAccept?: boolean;
+  creditsOn?: boolean;
   busyId: string | null;
   onAccept?: (id: string) => Promise<unknown>;
   onDecline?: (id: string) => Promise<unknown>;
   onPost?: (id: string, link: string) => Promise<unknown>;
   onConfirm?: (id: string) => Promise<unknown>;
+  onWithdraw?: (id: string) => void;
 }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
 
@@ -505,10 +629,18 @@ function RequestList({
               </span>
             </div>
 
+            <StatusTracker status={r.status} startLabel="Requested" />
+
+            {onWithdraw && WITHDRAWABLE_STATUSES.includes(r.status) && (
+              <button type="button" disabled={busy} onClick={() => onWithdraw(r.id)} className="self-start text-xs font-semibold text-[var(--color-text-secondary)] underline">
+                Withdraw
+              </button>
+            )}
+
             {role === "giver" && r.status === "requested" && onAccept && onDecline && (
               <div className="flex gap-2">
                 <button type="button" disabled={busy || !canAccept} onClick={() => onAccept(r.id)} className="btn btn-primary btn-sm">
-                  {busy ? "Working…" : "Accept (seeker pays 1 credit)"}
+                  {busy ? "Working…" : creditsOn ? "Accept (seeker pays 1 credit)" : "Accept"}
                 </button>
                 <button type="button" disabled={busy} onClick={() => onDecline(r.id)} className="btn btn-sm">
                   Decline
@@ -596,5 +728,405 @@ function Avatar({ name, photo }: { name: string; photo: string | null }) {
     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary-subtle)] font-bold text-[var(--color-primary)]">
       {name.charAt(0).toUpperCase()}
     </span>
+  );
+}
+
+function UsersIcon() {
+  return (
+    <TabIcon>
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5" />
+      <path d="M16 4.6a3.5 3.5 0 010 6.8M18.5 14.7c1.5.7 2.4 2.5 2.7 5.3" />
+    </TabIcon>
+  );
+}
+
+/** Giver-side: pick one of my company's open roles, or paste a job description, then see ranked candidates (PRD v2, B1 to B3). */
+function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered: (text: string) => void }) {
+  const [roles, setRoles] = useState<OpenRole[] | null>(null);
+  const [source, setSource] = useState<string>("paste");
+  const [pastedTitle, setPastedTitle] = useState("");
+  const [pastedDescription, setPastedDescription] = useState("");
+  const [activeRole, setActiveRole] = useState<string | null>(null);
+  const [usedDescription, setUsedDescription] = useState(false);
+  const [jobUrl, setJobUrl] = useState<string | null>(null);
+  const [candidates, setCandidates] = useState<CandidateCard[] | null>(null);
+  const [ranking, setRanking] = useState<{ available: boolean; minFit: number | null }>({ available: false, minFit: null });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    if (!verified) return;
+    fetch("/api/referrals/open-roles", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => {
+        const list: OpenRole[] = j.roles ?? [];
+        setRoles(list);
+        if (list.length > 0) setSource(list[0].id);
+      })
+      .catch(() => setRoles([]));
+  }, [verified]);
+
+  const search = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const picked = source !== "paste" ? roles?.find((r) => r.id === source) : null;
+    const body = picked
+      ? { role: picked.title, jobId: picked.id }
+      : { role: pastedTitle.trim(), description: pastedDescription.trim() || undefined };
+    if (!body.role || body.role.length < 2) {
+      setError("Enter the role title.");
+      return;
+    }
+    setError(null);
+    setLoading(true);
+    setOpenId(null);
+    try {
+      const res = await fetch("/api/referrals/candidates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Could not load candidates.");
+      setCandidates(json.candidates ?? []);
+      setRanking({ available: !!json.rankingAvailable, minFit: json.minFitPercent ?? null });
+      setActiveRole(json.roleTitle ?? body.role);
+      setUsedDescription(!!json.usedDescription);
+      setJobUrl(json.jobUrl ?? null);
+    } catch (err: unknown) {
+      setError((err instanceof Error && err.message) || "Could not load candidates.");
+      setCandidates(null);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const sendOffer = async (candidateId: string) => {
+    if (!activeRole) return;
+    setSending(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/referrals/offers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ candidateId, roleTitle: activeRole, note }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Could not send the offer.");
+      setCandidates((list) => (list ?? []).filter((c) => c.id !== candidateId));
+      setOpenId(null);
+      setNote("");
+      onOffered("Offer sent. They can accept or decline.");
+    } catch (err: unknown) {
+      setError((err instanceof Error && err.message) || "Could not send the offer.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  if (!verified) {
+    return (
+      <p className="rounded-lg bg-[var(--color-surface-hover)] px-4 py-3 text-sm text-[var(--color-text-secondary)]">
+        Verify your work email to find candidates and offer referrals.
+      </p>
+    );
+  }
+
+  const pasting = source === "paste";
+  const hasRoles = (roles?.length ?? 0) > 0;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <form onSubmit={search} className="flex flex-col gap-3">
+        {hasRoles && (
+          <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--color-text-secondary)]">
+            Role
+            <select className="input" value={source} onChange={(e) => setSource(e.target.value)}>
+              {roles!.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.title}
+                  {r.location ? ` · ${r.location}` : ""}
+                </option>
+              ))}
+              <option value="paste">Paste a job description instead</option>
+            </select>
+          </label>
+        )}
+
+        {(pasting || !hasRoles) && (
+          <div className="flex flex-col gap-2">
+            <input
+              className="input"
+              value={pastedTitle}
+              onChange={(e) => setPastedTitle(e.target.value)}
+              placeholder="Role title, e.g. Java Developer"
+              maxLength={80}
+              aria-label="Role title"
+            />
+            <textarea
+              className="input min-h-[120px]"
+              value={pastedDescription}
+              onChange={(e) => setPastedDescription(e.target.value)}
+              placeholder="Paste the job description (optional, but gives better matches)"
+              maxLength={MAX_ROLE_TEXT}
+              aria-label="Job description"
+            />
+          </div>
+        )}
+
+        <div className="flex justify-end">
+          <button type="submit" disabled={loading} className="btn btn-primary btn-sm">
+            {loading ? "Finding…" : "Find candidates"}
+          </button>
+        </div>
+      </form>
+
+      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+
+      {candidates === null && !loading && (
+        <p className="text-sm text-[var(--color-text-tertiary)]">
+          Choose a role to see candidates who are open to referrals. Names and photos stay hidden until they choose to share.
+        </p>
+      )}
+
+      {candidates !== null && (
+        <p className="text-xs text-[var(--color-text-tertiary)]">
+          {usedDescription ? "Matched using the job description" : "Matched using the title only"}
+          {jobUrl && (
+            <>
+              {" · "}
+              <a href={jobUrl} target="_blank" rel="noreferrer" className="text-[var(--color-primary)] underline">
+                View job
+              </a>
+            </>
+          )}
+        </p>
+      )}
+
+      {candidates !== null && candidates.length === 0 && (
+        <p className="text-sm text-[var(--color-text-tertiary)]">
+          {ranking.available && ranking.minFit
+            ? `No candidates at or above ${ranking.minFit}% fit for ${activeRole} yet. Try another role, or check back later.`
+            : `No candidates yet for ${activeRole}. Check back later.`}
+        </p>
+      )}
+
+      {candidates !== null && candidates.length > 0 && ranking.available && ranking.minFit && (
+        <p className="text-xs text-[var(--color-text-tertiary)]">
+          Ranked by fit to {activeRole}. Candidates below {ranking.minFit}% are hidden.
+        </p>
+      )}
+
+      {candidates?.map((c) => (
+        <div key={c.id} className="card flex flex-col gap-2 p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-sm font-semibold break-words">{c.headline}</div>
+              <div className="text-xs text-[var(--color-text-secondary)]">{c.city || "City not set"}</div>
+            </div>
+            {c.fit !== null && (
+              <span className="badge badge-success shrink-0" title="Estimated fit to this role">
+                {c.fit}% fit
+              </span>
+            )}
+          </div>
+          {c.skills.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-[var(--color-text-tertiary)]">Matches:</span>
+              {c.skills.map((s) => (
+                <span key={s} className="badge badge-neutral">
+                  {s}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {openId === c.id ? (
+            <div className="flex flex-col gap-2 pt-1">
+              <textarea
+                className="input min-h-[72px]"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                maxLength={200}
+                placeholder="Optional note (200 characters max)"
+                aria-label="Note to candidate"
+              />
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setOpenId(null)} className="btn btn-secondary btn-sm">
+                  Cancel
+                </button>
+                <button type="button" onClick={() => sendOffer(c.id)} disabled={sending} className="btn btn-primary btn-sm">
+                  {sending ? "Sending…" : "Send offer"}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex justify-end pt-1">
+              <button type="button" onClick={() => { setOpenId(c.id); setNote(""); setError(null); }} className="btn btn-secondary btn-sm">
+                Offer referral
+              </button>
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Progress for one referral: Offered or Requested, Accepted, Submitted, Confirmed (PRD v2, E1). */
+function StatusTracker({ status, startLabel }: { status: Req["status"]; startLabel: string }) {
+  const steps = [startLabel, "Accepted", "Submitted", "Confirmed"];
+  const current = { requested: 0, offered: 0, accepted: 1, referral_posted: 2, completed: 3 }[status as string];
+  if (current === undefined) return null; // declined, expired: shown in the status text instead
+  return (
+    <ol className="m-0 flex list-none items-center gap-1 p-0" aria-label="Referral progress">
+      {steps.map((label, i) => {
+        const done = i <= current;
+        return (
+          <li key={label} className="flex min-w-0 flex-1 items-center gap-1 last:flex-none">
+            <span
+              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+                done ? "bg-[var(--color-primary)] text-white" : "bg-[var(--color-surface-hover)] text-[var(--color-text-tertiary)]"
+              }`}
+            >
+              {done ? "✓" : i + 1}
+            </span>
+            <span className={`truncate text-[11px] ${done ? "font-semibold text-[var(--color-text)]" : "text-[var(--color-text-tertiary)]"}`}>
+              {label}
+            </span>
+            {i < steps.length - 1 && (
+              <span className={`mx-1 h-px min-w-2 flex-1 ${i < current ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"}`} />
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Seeker-side: offers from verified givers, to accept or decline (PRD v2, C1 and C2). */
+function OfferList({
+  offers,
+  busyId,
+  onRespond,
+  onMute,
+}: {
+  offers: Req[];
+  busyId: string | null;
+  onRespond: (id: string, action: "accept" | "decline") => void;
+  onMute: (id: string, muted: boolean) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="text-overline m-0">Offers for you</h3>
+      {offers.map((o) => (
+        <div key={o.id} className="card flex flex-col gap-2 p-4">
+          <div className="text-sm font-semibold">
+            {o.role_title || "Referral offer"} · {o.company}
+          </div>
+          <div className="text-xs text-[var(--color-text-secondary)]">
+            From {o.giver?.job_title ? `${o.giver.job_title}, ` : ""}a verified professional at {o.company}
+          </div>
+          {o.note && <p className="m-0 rounded-md bg-[var(--color-surface-secondary)] p-2 text-sm">{o.note}</p>}
+          <StatusTracker status={o.status} startLabel="Offered" />
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <button type="button" onClick={() => onMute(o.id, !o.remindersMuted)} className="text-xs font-semibold text-[var(--color-text-secondary)] underline">
+              {o.remindersMuted ? "Turn reminders on" : "Mute reminders"}
+            </button>
+            <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={busyId === o.id}
+              onClick={() => onRespond(o.id, "decline")}
+              className="btn btn-secondary btn-sm"
+            >
+              Decline
+            </button>
+            <button
+              type="button"
+              disabled={busyId === o.id}
+              onClick={() => onRespond(o.id, "accept")}
+              className="btn btn-primary btn-sm"
+            >
+              Accept
+            </button>
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Giver-side: offers I sent. The candidate stays anonymous until they accept (PRD v2, C1). */
+function OfferSentList({
+  offers,
+  busyId,
+  onPost,
+  onMute,
+  onWithdraw,
+}: {
+  offers: Req[];
+  busyId: string | null;
+  onPost: (id: string, link: string) => Promise<unknown>;
+  onMute: (id: string, muted: boolean) => void;
+  onWithdraw: (id: string) => void;
+}) {
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="text-overline m-0">Offers you sent</h3>
+      {offers.map((o) => {
+        const busy = busyId === o.id;
+        return (
+          <div key={o.id} className="card flex flex-col gap-3 p-3 sm:p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="font-semibold break-words">{o.role_title || "Referral offer"}</div>
+                <div className="text-xs text-[var(--color-text-secondary)]">
+                  {o.seeker?.full_name ? o.seeker.full_name : "Anonymous candidate"} · {o.company}
+                </div>
+              </div>
+              <span className="shrink-0 text-xs font-semibold text-[var(--color-text-secondary)]">
+                {STATUS_TEXT[o.status]}
+              </span>
+            </div>
+            <StatusTracker status={o.status} startLabel="Offered" />
+            <div className="flex flex-wrap gap-3">
+              <button type="button" onClick={() => onMute(o.id, !o.remindersMuted)} className="text-xs font-semibold text-[var(--color-text-secondary)] underline">
+                {o.remindersMuted ? "Turn reminders on" : "Mute reminders"}
+              </button>
+              {WITHDRAWABLE_STATUSES.includes(o.status) && (
+                <button type="button" onClick={() => onWithdraw(o.id)} className="text-xs font-semibold text-[var(--color-text-secondary)] underline">
+                  Withdraw
+                </button>
+              )}
+            </div>
+            {o.status === "accepted" && (
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  value={drafts[o.id] ?? ""}
+                  onChange={(e) => setDrafts((d) => ({ ...d, [o.id]: e.target.value }))}
+                  placeholder="Paste the referral link or code"
+                  maxLength={500}
+                  className="input flex-1"
+                />
+                <button
+                  type="button"
+                  disabled={busy || !(drafts[o.id] ?? "").trim()}
+                  onClick={() => onPost(o.id, drafts[o.id] ?? "")}
+                  className="btn btn-primary btn-sm"
+                >
+                  {busy ? "Posting…" : "Post referral"}
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }

@@ -11,7 +11,18 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendNotification } from "@/lib/notifications";
 
-export const REFERRAL_CREDIT_COST = 1;
+/**
+ * Referral credits are off by default (PRD v2, section 7): referrals are free for both sides
+ * and the giver earns nothing. Set REFERRAL_CREDITS_ENABLED=true to restore the 1-credit flow.
+ */
+export const REFERRAL_CREDITS_ENABLED = process.env.REFERRAL_CREDITS_ENABLED === "true";
+export const REFERRAL_CREDIT_COST = REFERRAL_CREDITS_ENABLED ? 1 : 0;
+
+/** Giver-initiated offers (PRD v2, B3 and C3). Values are proposed defaults, adjustable here. */
+export const OFFER_DAILY_CAP = 10;
+export const OFFER_PENDING_CAP_PER_SEEKER = 5;
+export const OFFER_EXPIRY_DAYS = 7;
+export const OFFER_NOTE_MAX = 200;
 
 export function normalizeCompany(name: string | null | undefined): string {
   return (name ?? "").trim().toLowerCase();

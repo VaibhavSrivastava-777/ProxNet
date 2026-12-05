@@ -24,20 +24,52 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
   const [balance, setBalance] = useState<number | null>(null);
+  const [referralsMade, setReferralsMade] = useState<number | null>(null);
   const [showRecharge, setShowRecharge] = useState(false);
   const [officeQuery, setOfficeQuery] = useState(initialUser.office_name ?? "");
   const fileRef = useRef<HTMLInputElement>(null);
+  const resumeRef = useRef<HTMLInputElement>(null);
+  const [uploadingResume, setUploadingResume] = useState(false);
 
   const verified = !!user.work_email_verified_at;
   const hasCompany = !!user.company?.trim();
   const initial = (user.full_name || "?").charAt(0).toUpperCase();
+  // Derived from the user object, so a failed save leaves the switch where it was.
+  const openToReferrals = user.open_to_referrals === true;
 
   useEffect(() => {
     fetch("/api/referrals", { cache: "no-store" })
-      .then((r) => r.json())
+      .then((r) => r.json() as Promise<{ balance?: number }>)
       .then((j) => setBalance(j.balance ?? 0))
       .catch(() => setBalance(null));
+    fetch("/api/profile/stats", { cache: "no-store" })
+      .then((r) => r.json() as Promise<{ referralsMade?: unknown }>)
+      .then((j) => setReferralsMade(typeof j.referralsMade === "number" ? j.referralsMade : null))
+      .catch(() => setReferralsMade(null));
   }, []);
+
+  /** Saves changes to /api/profile and merges the result into local state. */
+  const save = async (body: Record<string, unknown>, success?: string): Promise<boolean> => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Could not save. Please try again.");
+      setUser((u) => ({ ...u, ...body, ...(json && typeof json === "object" ? json : {}) }) as User);
+      if (success) setNotice({ kind: "ok", text: success });
+      return true;
+    } catch (err: unknown) {
+      setNotice({ kind: "err", text: (err instanceof Error && err.message) || "Could not save. Please try again." });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
 
   // First visit: if no home location yet, use the device location once (optional, skipped on denial).
   useEffect(() => {
@@ -54,27 +86,6 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /** Saves changes to /api/profile and merges the result into local state. */
-  const save = async (body: Record<string, unknown>, success?: string) => {
-    setBusy(true);
-    setNotice(null);
-    try {
-      const res = await fetch("/api/profile", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || "Could not save. Please try again.");
-      setUser((u) => ({ ...u, ...body, ...(json && typeof json === "object" ? json : {}) }) as User);
-      if (success) setNotice({ kind: "ok", text: success });
-    } catch (err: any) {
-      setNotice({ kind: "err", text: err.message || "Could not save. Please try again." });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const uploadPhoto = async (file: File) => {
     setBusy(true);
     setNotice(null);
@@ -90,8 +101,8 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
       const url = json.url || json.profile_photo_url || json.publicUrl;
       if (url) setUser((u) => ({ ...u, profile_photo_url: url }));
       setNotice({ kind: "ok", text: "Photo updated." });
-    } catch (err: any) {
-      setNotice({ kind: "err", text: err.message || "Could not upload the photo." });
+    } catch (err: unknown) {
+      setNotice({ kind: "err", text: (err instanceof Error && err.message) || "Could not upload the photo." });
     } finally {
       setBusy(false);
     }
@@ -107,6 +118,46 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
       () => setNotice({ kind: "err", text: "Location permission was not granted." }),
       { enableHighAccuracy: false, timeout: 10000 }
     );
+  };
+
+  const uploadResume = async (file: File) => {
+    if (file.size > 10 * 1024 * 1024) {
+      setNotice({ kind: "err", text: "Resume must be under 10MB." });
+      return;
+    }
+    setUploadingResume(true);
+    setNotice(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/profile/parse-resume", { method: "POST", body: formData });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.resume_url) throw new Error(json.error || "Could not read that resume.");
+      await save({ resume_url: json.resume_url, resume_text: json.resume_text }, "Resume uploaded.");
+    } catch (err: unknown) {
+      setNotice({ kind: "err", text: (err instanceof Error && err.message) || "Could not upload the resume." });
+    } finally {
+      setUploadingResume(false);
+    }
+  };
+
+  const deleteResume = async () => {
+    if (!window.confirm("Delete your resume? This removes the file, the extracted text and your resume-based match profile.")) {
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/profile/resume", { method: "DELETE" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Could not delete the resume.");
+      setUser((u) => ({ ...u, resume_url: null, resume_text: null }) as User);
+      setNotice({ kind: "ok", text: "Resume deleted." });
+    } catch (err: unknown) {
+      setNotice({ kind: "err", text: (err instanceof Error && err.message) || "Could not delete the resume." });
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -208,25 +259,57 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
       {/* Stat cards */}
       <section className="grid grid-cols-2 gap-3">
         <div className="card flex flex-col gap-2 p-4">
-          <span className="text-sm text-[var(--color-text-secondary)]">Credits</span>
-          <span className="text-xl font-bold">
-            {balance === null ? "—" : balance}
-          </span>
-          <button
-            type="button"
-            onClick={() => setShowRecharge(true)}
-            className="mt-auto self-start text-xs font-semibold text-[var(--color-primary)]"
-          >
-            Add credits
-          </button>
+          <span className="text-sm text-[var(--color-text-secondary)]">Referrals made</span>
+          <span className="text-xl font-bold">{referralsMade === null ? "—" : referralsMade}</span>
         </div>
         <div className="card flex flex-col gap-2 p-4">
-          <span className="text-sm text-[var(--color-text-secondary)]">Work email</span>
-          <span className="text-xl font-bold">{verified ? "Verified" : "Not yet"}</span>
-          <span className="mt-auto text-xs text-[var(--color-text-tertiary)]">
-            {verified ? user.work_email_domain || "Company unlocked" : "Verify to unlock your company"}
-          </span>
+          <span className="text-sm text-[var(--color-text-secondary)]">On ProxNet for</span>
+          <span className="text-xl font-bold">{formatMemberFor(user.created_at)}</span>
         </div>
+      </section>
+
+      {/* Open to referrals (seeker opt-in, off by default) */}
+      <section className="card flex flex-col gap-3 p-4">
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="text-sm font-semibold">Open to referrals</div>
+            <div className="text-xs text-[var(--color-text-tertiary)]">
+              {openToReferrals ? "Givers can see an anonymous card for you" : "Hidden from givers"}
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={openToReferrals}
+            aria-label="Open to referrals"
+            disabled={busy}
+            onClick={() =>
+              save(
+                { open_to_referrals: !openToReferrals },
+                !openToReferrals ? "You're open to referrals." : "You're hidden from givers."
+              )
+            }
+            className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-60 ${
+              openToReferrals ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"
+            }`}
+          >
+            <span
+              className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
+                openToReferrals ? "left-[22px]" : "left-0.5"
+              }`}
+            />
+          </button>
+        </div>
+
+        {openToReferrals && (
+          <div className="rounded-[var(--radius-md)] bg-[var(--color-surface-secondary)] p-3">
+            <div className="text-overline mb-1">What givers see</div>
+            <div className="text-sm font-semibold">{user.job_title || "Your designation"}</div>
+            <div className="text-xs text-[var(--color-text-secondary)]">
+              {user.home_name || "Your city"} · Name, photo and employer hidden
+            </div>
+          </div>
+        )}
       </section>
 
       {editing && (
@@ -261,6 +344,63 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
                 </button>
               </div>
             </form>
+          </section>
+
+          {/* Resume (PRD A1): upload once, replace or delete at any time */}
+          <section className="card flex flex-col gap-3 p-5">
+            <div>
+              <h2 className="text-overline m-0">Resume</h2>
+              <p className="text-caption m-0">
+                Used to write your job-fit analysis and anonymous candidate card. Givers never see your name or
+                resume unless you choose to share them. Delete anytime.
+              </p>
+            </div>
+
+            {user.resume_url ? (
+              <div className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[var(--color-surface-secondary)] px-3 py-2.5">
+                <a href={user.resume_url} target="_blank" rel="noreferrer" className="truncate text-sm font-semibold text-[var(--color-primary)]">
+                  View resume
+                </a>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => resumeRef.current?.click()}
+                    disabled={uploadingResume || busy}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    {uploadingResume ? "Reading…" : "Replace"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={deleteResume}
+                    disabled={uploadingResume || busy}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => resumeRef.current?.click()}
+                disabled={uploadingResume || busy}
+                className="btn btn-secondary btn-sm self-start"
+              >
+                {uploadingResume ? "Reading resume…" : "Upload resume (PDF)"}
+              </button>
+            )}
+            <input
+              ref={resumeRef}
+              type="file"
+              accept="application/pdf"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) uploadResume(f);
+                e.target.value = "";
+              }}
+            />
           </section>
 
           {/* Work verification */}
@@ -313,6 +453,13 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
 
       {/* Footer links */}
       <div className="flex items-center justify-center gap-5 pt-2 text-sm">
+        <button
+          type="button"
+          onClick={() => setShowRecharge(true)}
+          className="cursor-pointer border-none bg-transparent p-0 font-semibold text-[var(--color-primary)]"
+        >
+          Add credits{balance === null ? "" : ` (${balance})`}
+        </button>
         <form action={signOutAction}>
           <button type="submit" className="cursor-pointer border-none bg-transparent p-0 font-semibold text-[var(--color-primary)]">
             Sign out
@@ -326,6 +473,21 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
       <RechargeModal isOpen={showRecharge} onClose={() => setShowRecharge(false)} walletBalance={balance} />
     </div>
   );
+}
+
+/** "< 1 month", "3 months", "1 year", "2 years 4 mo". */
+function formatMemberFor(createdAt: string | undefined): string {
+  const start = createdAt ? new Date(createdAt) : null;
+  if (!start || isNaN(start.getTime())) return "—";
+  const now = new Date();
+  let months = (now.getFullYear() - start.getFullYear()) * 12 + (now.getMonth() - start.getMonth());
+  if (now.getDate() < start.getDate()) months -= 1;
+  if (months < 1) return "< 1 month";
+  if (months < 12) return `${months} month${months === 1 ? "" : "s"}`;
+  const years = Math.floor(months / 12);
+  const rest = months % 12;
+  const label = `${years} year${years === 1 ? "" : "s"}`;
+  return rest ? `${label} ${rest} mo` : label;
 }
 
 function CheckIcon() {

@@ -52,13 +52,16 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     supabase.from("referral_requests").update({ status: "requested", accepted_at: null }).eq("id", req.id);
 
   // Spend atomically: returns nothing if the seeker's balance is below the cost.
-  const { data: spent, error: spendErr } = await supabase.rpc("spend_wallet_credits", {
-    p_user_id: req.seeker_id,
-    p_amount: REFERRAL_CREDIT_COST,
-  });
-  if (spendErr || spent === null || spent === undefined) {
-    await revertClaim();
-    return NextResponse.json({ error: "The seeker does not have enough credits for this referral." }, { status: 402 });
+  // Skipped while referral credits are disabled (cost 0).
+  if (REFERRAL_CREDIT_COST > 0) {
+    const { data: spent, error: spendErr } = await supabase.rpc("spend_wallet_credits", {
+      p_user_id: req.seeker_id,
+      p_amount: REFERRAL_CREDIT_COST,
+    });
+    if (spendErr || spent === null || spent === undefined) {
+      await revertClaim();
+      return NextResponse.json({ error: "The seeker does not have enough credits for this referral." }, { status: 402 });
+    }
   }
 
   let threadId: string;
@@ -72,7 +75,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     console.error("Failed to create referral thread:", err);
     // Undo the claim and refund the charge so the seeker is not left out of pocket.
     await revertClaim();
-    await supabase.rpc("add_wallet_credits", { p_user_id: req.seeker_id, p_amount: REFERRAL_CREDIT_COST });
+    if (REFERRAL_CREDIT_COST > 0) {
+      await supabase.rpc("add_wallet_credits", { p_user_id: req.seeker_id, p_amount: REFERRAL_CREDIT_COST });
+    }
     return NextResponse.json({ error: "Could not open the chat. Please try again." }, { status: 500 });
   }
 

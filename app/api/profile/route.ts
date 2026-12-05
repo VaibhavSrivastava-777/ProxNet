@@ -94,6 +94,7 @@ export async function PATCH(request: Request) {
   if (body.resume_text !== undefined) updates.resume_text = body.resume_text;
   if (body.profile_photo_url !== undefined) updates.profile_photo_url = body.profile_photo_url;
   if (body.tags !== undefined && Array.isArray(body.tags)) updates.tags = body.tags;
+  if (body.open_to_referrals !== undefined) updates.open_to_referrals = body.open_to_referrals === true;
 
   // Persist humble scrapbook attributes inside profile_digest (JSONB) to ensure zero schema cache errors
   const profileDigest = { ...(currentUser?.profile_digest || {}) };
