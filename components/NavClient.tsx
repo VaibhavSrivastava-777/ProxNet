@@ -7,7 +7,6 @@ import { signOutAction } from "@/app/actions";
 import { useEffect, useRef, useState } from "react";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { isProfileIncomplete, calculateProfileCompleteness } from "@/lib/profile-validation";
-import { RechargeModal } from "@/components/RechargeModal";
 import { SHOW_OTHER_FEATURES } from "@/lib/features";
 import { playNotificationSound, unlockAudioContext, getSoundTypeForNotification, SoundType } from "@/lib/sound";
 import { SmartAppBanner } from "./SmartAppBanner";
@@ -127,8 +126,7 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
   const [showLoginModal, setShowLoginModal] = useState(false);
 
   // Wallet State
-  const [walletBalance, setWalletBalance] = useState<number | null>(null);
-  const [showRechargeModal, setShowRechargeModal] = useState(false);
+  const [, setWalletBalance] = useState<number | null>(null);
 
   // Register native Google sign-in global receiver on mount
   useEffect(() => {
@@ -342,20 +340,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
         const balance = typeof data.wallet === "number" ? data.wallet : 0;
         setWalletBalance(balance);
 
-        // Toast message upon login if credits have fallen below 10 (session-deduped)
-        if (balance < 10) {
-          const warned = sessionStorage.getItem("proxnet_low_credits_login_warned");
-          if (!warned) {
-            sessionStorage.setItem("proxnet_low_credits_login_warned", "true");
-            setTimeout(() => {
-              triggerToast({
-                title: "⚡ Low Wallet Balance",
-                body: `You have ${balance} credit${balance === 1 ? "" : "s"} left. Give referrals to earn more!`,
-                url: "/profile",
-              });
-            }, 1200);
-          }
-        }
       }
     } catch (e) {
       console.error("Failed to fetch wallet balance:", e);
@@ -1112,20 +1096,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
                           {userName || "User"}
                         </p>
                         <p className="text-caption truncate text-[var(--color-text-secondary)]">Logged in</p>
-                        {walletBalance !== null && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDesktopMenuOpen(false);
-                              setShowRechargeModal(true);
-                            }}
-                            className="mt-2 w-full flex items-center justify-between text-xs font-semibold text-[var(--color-primary)] bg-[var(--color-surface-hover)] hover:bg-[var(--color-primary-subtle)] px-2 py-1 rounded transition-colors cursor-pointer border-none"
-                            title="Click to view or recharge credits"
-                          >
-                            <span>Credits</span>
-                            <span>{walletBalance} ⚡</span>
-                          </button>
-                        )}
                       </div>
                       <Link
                         href="/profile"
@@ -1252,20 +1222,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
                         {userName || "User"}
                       </p>
                       <p className="text-caption truncate text-[var(--color-text-secondary)]">Logged in</p>
-                      {walletBalance !== null && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMobileMenuOpen(false);
-                            setShowRechargeModal(true);
-                          }}
-                          className="mt-2 w-full flex items-center justify-between text-xs font-semibold text-[var(--color-primary)] bg-[var(--color-surface-hover)] hover:bg-[var(--color-primary-subtle)] px-2 py-1 rounded transition-colors cursor-pointer border-none"
-                          title="Click to view or recharge credits"
-                        >
-                          <span>Credits</span>
-                          <span>{walletBalance} ⚡</span>
-                        </button>
-                      )}
                     </div>
                     <Link
                       href="/profile"
@@ -1354,11 +1310,6 @@ export function NavClient({ session, userName, userId }: NavClientProps) {
         </div>
       )}
 
-      <RechargeModal
-        isOpen={showRechargeModal}
-        onClose={() => setShowRechargeModal(false)}
-        walletBalance={walletBalance}
-      />
 
       {/* Profile Completion Reminder Banner */}
       {showProfileReminder && (
