@@ -1,8 +1,8 @@
 import { connection, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { normalizeCompany } from "@/lib/referrals";
-import { cardSkills, cardSummary, matchesQuery } from "@/lib/referrals-card";
+import { getCompanyDirectory, normalizeCompany } from "@/lib/referrals";
+import { cardSkills, cardSummary, matchesQuery, redactIdentifiers } from "@/lib/referrals-card";
 
 const MAX_QUERY = 80;
 const MAX_RESULTS = 30;
@@ -37,7 +37,7 @@ export async function GET(request: Request) {
 
   const { data: people, error } = await supabase
     .from("users")
-    .select("id, company, job_title, professional_bio, about, tags")
+    .select("id, company, full_name, job_title, professional_bio, about, tags")
     .eq("open_to_referrals", true)
     .eq("is_active", true)
     .eq("is_blocked", false)
@@ -45,17 +45,23 @@ export async function GET(request: Request) {
     .limit(MAX_SCANNED);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+  // Matching runs on the redacted text, so searching an employer name finds nothing and reveals nothing.
+  const companyNames = (await getCompanyDirectory()).map((c) => c.name);
+
   const results = (people ?? [])
     .filter((p) => normalizeCompany(p.company) !== myCompany)
-    .filter((p) => {
+    .map((p) => {
+      const identifiers = [p.company, p.full_name, ...companyNames];
+      const summary = cardSummary(p.professional_bio, p.about, identifiers);
       const tags = Array.isArray(p.tags) ? p.tags.join(" ") : "";
-      return matchesQuery(q, [p.job_title, p.professional_bio, p.about, tags].filter(Boolean).join(" "));
+      return { p, summary, matchText: [p.job_title, summary, redactIdentifiers(tags, identifiers)].filter(Boolean).join(" ") };
     })
+    .filter(({ matchText }) => matchesQuery(q, matchText))
     .slice(0, MAX_RESULTS)
-    .map((p) => ({
+    .map(({ p, summary }) => ({
       id: p.id,
       headline: p.job_title || "Professional",
-      summary: cardSummary(p.professional_bio, p.about),
+      summary,
       skills: cardSkills(p.tags),
       fit: null,
     }));

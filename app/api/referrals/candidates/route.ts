@@ -10,6 +10,7 @@ import {
   MIN_FIT_PERCENT,
 } from "@/lib/referrals-fit";
 import { cardSkills, cardSummary } from "@/lib/referrals-card";
+import { getCompanyDirectory } from "@/lib/referrals";
 import { escapeLike } from "@/lib/supabase/escape-like";
 
 const MAX_CANDIDATES = 50;
@@ -85,7 +86,7 @@ export async function POST(request: Request) {
 
   const { data: people, error } = await supabase
     .from("users")
-    .select("id, company, job_title, professional_bio, about, tags, embedding")
+    .select("id, company, full_name, job_title, professional_bio, about, tags, embedding")
     .eq("open_to_referrals", true)
     .eq("is_active", true)
     .eq("is_blocked", false)
@@ -106,13 +107,16 @@ export async function POST(request: Request) {
   const roleEmbedding = await embedRole(roleText);
   const rankingAvailable = roleEmbedding !== null;
 
+  // Employer and personal names never reach givers: the seeker's own company and name, and every known company.
+  const companyNames = (await getCompanyDirectory()).map((c) => c.name);
+
   const all = (people ?? [])
     .filter((p) => normalizeCompany(p.company) !== myCompany)
     .filter((p) => !offeredIds.has(p.id))
     .map((p) => ({
       id: p.id,
       headline: p.job_title || "Professional",
-      summary: cardSummary(p.professional_bio, p.about),
+      summary: cardSummary(p.professional_bio, p.about, [p.company, p.full_name, ...companyNames]),
       skills: cardSkills(p.tags),
       fit: fitForCandidate(roleEmbedding, p.embedding),
     }));

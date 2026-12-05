@@ -15,10 +15,37 @@ export function cardSkills(tags: unknown): string[] {
     .slice(0, CARD_SKILLS);
 }
 
-/** Professional summary: the professional bio, else the About text, shortened for the card. */
-export function cardSummary(professionalBio: string | null | undefined, about: string | null | undefined): string | null {
-  const text = (professionalBio ?? "").trim() || (about ?? "").trim();
-  if (!text) return null;
+const REDACTED = "[redacted]";
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Replaces employer and personal names in free text, so givers never see them.
+ * Terms shorter than three characters are ignored, and the longest terms are replaced first.
+ */
+export function redactIdentifiers(text: string, terms: Array<string | null | undefined>): string {
+  const cleaned = [...new Set(terms.map((t) => (t ?? "").trim()).filter((t) => t.length >= 3))].sort(
+    (a, b) => b.length - a.length
+  );
+  if (cleaned.length === 0) return text;
+  const pattern = new RegExp(`(?<![A-Za-z0-9])(${cleaned.map(escapeRegExp).join("|")})(?![A-Za-z0-9])`, "gi");
+  return text.replace(pattern, REDACTED);
+}
+
+/**
+ * Professional summary: the professional bio, else the About text, with identifiers removed and
+ * shortened for the card. Pass the seeker's own company and name, plus company names to hide.
+ */
+export function cardSummary(
+  professionalBio: string | null | undefined,
+  about: string | null | undefined,
+  identifiers: Array<string | null | undefined> = []
+): string | null {
+  const raw = (professionalBio ?? "").trim() || (about ?? "").trim();
+  if (!raw) return null;
+  const text = redactIdentifiers(raw, identifiers);
   return text.length > CARD_SUMMARY_MAX ? `${text.slice(0, CARD_SUMMARY_MAX - 1).trimEnd()}…` : text;
 }
 
