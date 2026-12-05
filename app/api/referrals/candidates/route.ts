@@ -1,7 +1,7 @@
 import { connection, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { normalizeCompany, OFFER_EXPIRY_DAYS } from "@/lib/referrals";
+import { normalizeCompany, OFFER_EXPIRY_DAYS, ROLE_WINDOW_DAYS } from "@/lib/referrals";
 import {
   buildRoleText,
   embedRole,
@@ -65,10 +65,12 @@ export async function POST(request: Request) {
   if (jobId) {
     const { data: job } = await supabase
       .from("scraped_jobs")
-      .select("id, title, description, url, company")
+      .select("id, title, description, url, company, posted_at")
       .eq("id", jobId)
       .maybeSingle();
-    if (!job || normalizeCompany(job.company) !== myCompany) {
+    const cutoff = Date.now() - ROLE_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+    const recent = !!job?.posted_at && new Date(job.posted_at).getTime() >= cutoff;
+    if (!job || normalizeCompany(job.company) !== myCompany || !recent) {
       return NextResponse.json({ error: "That role is not one of your company's open roles." }, { status: 400 });
     }
     roleTitle = (job.title ?? roleTitle).trim();
@@ -102,7 +104,7 @@ export async function POST(request: Request) {
   const roleEmbedding = await embedRole(roleText);
   const rankingAvailable = roleEmbedding !== null;
 
-  const scored = (people ?? [])
+  const all = (people ?? [])
     .filter((p) => normalizeCompany(p.company) !== myCompany)
     .filter((p) => !offeredIds.has(p.id))
     .map((p) => ({
@@ -111,8 +113,15 @@ export async function POST(request: Request) {
       city: p.home_name || null,
       skills: strengthsFor(roleText, p.tags),
       fit: fitForCandidate(roleEmbedding, p.embedding),
-    }))
-    // With ranking, hide anyone below the minimum fit. Without it, nothing is hidden.
+    }));
+
+  const scoredAll = all.filter((c) => c.fit !== null);
+  const bestFit = scoredAll.length > 0 ? Math.max(...scoredAll.map((c) => c.fit as number)) : null;
+  const unscored = all.length - scoredAll.length;
+  // Hidden on purpose: scored below the minimum. With ranking unavailable, nothing is hidden.
+  const belowMinimum = rankingAvailable ? scoredAll.filter((c) => (c.fit as number) < MIN_FIT_PERCENT).length : 0;
+
+  const scored = all
     .filter((c) => !rankingAvailable || (c.fit !== null && c.fit >= MIN_FIT_PERCENT))
     .sort((a, b) => (b.fit ?? 0) - (a.fit ?? 0))
     .slice(0, MAX_CANDIDATES);
@@ -124,6 +133,8 @@ export async function POST(request: Request) {
     candidates: scored,
     rankingAvailable,
     minFitPercent: rankingAvailable ? MIN_FIT_PERCENT : null,
+    // Diagnostics for the empty state: how the pool scored.
+    pool: { total: all.length, scored: scoredAll.length, unscored, belowMinimum, bestFit },
     offerExpiryDays: OFFER_EXPIRY_DAYS,
   });
 }

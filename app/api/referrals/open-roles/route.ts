@@ -2,6 +2,7 @@ import { connection, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { escapeLike } from "@/lib/supabase/escape-like";
+import { ROLE_WINDOW_DAYS } from "@/lib/referrals";
 
 /** Open roles at the giver's own company (scraped listings), for the role picker (PRD v2, B1). */
 export async function GET() {
@@ -19,11 +20,14 @@ export async function GET() {
     return NextResponse.json({ error: "Verify your work email to see your company's roles." }, { status: 403 });
   }
 
+  // Only postings from the last 30 days. The giver's company is an existing ProxNet company by definition.
+  const since = new Date(Date.now() - ROLE_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const { data, error } = await supabase
     .from("scraped_jobs")
-    .select("id, title, location, url, created_at")
+    .select("id, title, location, url, posted_at")
     .ilike("company", escapeLike(me.company.trim()))
-    .order("created_at", { ascending: false })
+    .gte("posted_at", since)
+    .order("posted_at", { ascending: false })
     .limit(30);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
