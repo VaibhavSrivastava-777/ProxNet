@@ -88,10 +88,27 @@ export function frameFcmNotification(
   return { title: fcmTitle, body: fcmBody };
 }
 
+/**
+ * Job notification types. Job alerts are out of scope for ProxNet, which is referrals-only,
+ * so these are never stored or pushed. Referral and chat notifications are unaffected.
+ */
+const JOB_NOTIFICATION_TYPES = new Set(["daily_top_3_jobs", "morning_job_brief", "top_3_jobs", "job_digest"]);
+const JOB_NOTIFICATION_PREFIXES = ["job_match", "weekly_digest"];
+
+export function isJobNotificationType(type: unknown): boolean {
+  const t = String(type ?? "");
+  return JOB_NOTIFICATION_TYPES.has(t) || JOB_NOTIFICATION_PREFIXES.some((p) => t.startsWith(p));
+}
+
 export async function sendNotification(
   userId: string,
   { title, body, url, data }: { title: string; body: string; url: string; data?: Record<string, any> }
 ) {
+  if (isJobNotificationType(data?.type)) {
+    console.info(`[sendNotification] Skipped job notification (${data?.type}) for user ${userId}`);
+    return;
+  }
+
   const supabase = createAdminClient();
 
   const sanitizedUrl = url || "/";

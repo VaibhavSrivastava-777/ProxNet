@@ -5,7 +5,6 @@ import { useState } from "react";
 export function BroadcastCommunicationsTab() {
   const [loadingBroadcast, setLoadingBroadcast] = useState(false);
   const [loadingReminders, setLoadingReminders] = useState(false);
-  const [loadingNudges, setLoadingNudges] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [broadcastPreview, setBroadcastPreview] = useState<{
     broadcastType: string;
@@ -78,23 +77,6 @@ export function BroadcastCommunicationsTab() {
     }
   }
 
-  async function handleCandidateNudges() {
-    setLoadingNudges(true);
-    try {
-      const res = await fetch("/api/admin/nudges", { method: "POST" });
-      const data = await res.json();
-      if (res.ok) {
-        alert(`Candidate Nudges Complete! Sent ${data.totalNudgesSent || 0} strong match notifications.`);
-      } else {
-        alert(`Nudge error: ${data.error}`);
-      }
-    } catch (e) {
-      alert("Failed to dispatch nudges");
-    } finally {
-      setLoadingNudges(false);
-    }
-  }
-
   return (
     <div className="space-y-6 animate-fadeIn">
       {/* Overview Card */}
@@ -136,32 +118,6 @@ export function BroadcastCommunicationsTab() {
               className="btn btn-primary btn-sm text-xs flex-1"
             >
               {loadingBroadcast ? "Sending..." : "Send Broadcast Now"}
-            </button>
-          </div>
-        </div>
-
-        {/* Candidate Match Nudges */}
-        <div className="bg-[var(--color-surface)] border border-[var(--color-border-light)] rounded-2xl p-5 shadow-[var(--shadow-sm)] flex flex-col justify-between">
-          <div>
-            <div className="flex items-center gap-2.5 mb-3">
-              <span className="text-xl">🔥</span>
-              <div>
-                <h3 className="text-sm font-bold text-[var(--color-text-primary)]">High-Match Candidate Nudges</h3>
-                <p className="text-xs text-[var(--color-text-secondary)]">Proactive job match alerts (&gt;= 75% fit)</p>
-              </div>
-            </div>
-            <p className="text-xs text-[var(--color-text-secondary)] bg-[var(--color-surface-hover)] p-3 rounded-xl mb-4">
-              Scans recent job postings and uses AI vector similarity + LLM reranking to alert qualified candidates with referral links.
-            </p>
-          </div>
-
-          <div className="pt-3 border-t border-[var(--color-border-light)]">
-            <button
-              onClick={handleCandidateNudges}
-              disabled={loadingNudges}
-              className="btn btn-primary btn-sm text-xs w-full"
-            >
-              {loadingNudges ? "Evaluating & Sending..." : "⚡ Dispatch High-Match Nudges"}
             </button>
           </div>
         </div>
