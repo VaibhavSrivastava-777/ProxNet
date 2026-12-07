@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { suggestCompanyName } from "@/lib/company-name-suggestion";
 
 type Status = {
   verified: boolean;
@@ -36,7 +37,10 @@ export function WorkEmailVerification({ variant = "card", onDone, onSkip }: Prop
       .then((r) => r.json())
       .then((j: Status) => {
         setStatus(j);
-        if (j.verified && j.needsCompany) setStage("company");
+        if (j.verified && j.needsCompany) {
+          setStage("company");
+          setCompanyName(suggestCompanyName(j.domain));
+        }
       })
       .catch(() => setStatus({ verified: false, workEmail: null, domain: null, company: null, needsCompany: false }));
   }, []);
@@ -78,7 +82,8 @@ export function WorkEmailVerification({ variant = "card", onDone, onSkip }: Prop
     if (json.needsCompany) {
       setStatus((s) => ({ ...(s as Status), verified: true, domain: json.domain, company: null, needsCompany: true }));
       setStage("company");
-      setMessage({ kind: "ok", text: "Email verified. Now enter your company name. It can't be changed later." });
+      setCompanyName(suggestCompanyName(json.domain));
+      setMessage({ kind: "ok", text: "Email verified. Confirm your company name. It can't be changed later." });
       return;
     }
     finish(json.company ?? null, json.domain ?? null);
@@ -179,6 +184,7 @@ export function WorkEmailVerification({ variant = "card", onDone, onSkip }: Prop
             value={companyName}
             onChange={(e) => setCompanyName(e.target.value)}
             placeholder="e.g. Dell Technologies"
+            aria-label="Company name"
             className="input flex-1"
             autoComplete="organization"
           />
