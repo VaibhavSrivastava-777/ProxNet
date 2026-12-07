@@ -4,9 +4,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { escapeLike } from "@/lib/supabase/escape-like";
 import { ROLE_WINDOW_DAYS } from "@/lib/referrals";
 
-// The scraper refreshes each listing's created_at every time it sees the posting. Roles it has not seen for this long are dropped.
-export const ROLE_FRESH_DAYS = 7;
-
 /** Open roles at the giver's own company (scraped listings), for the role picker (PRD v2, B1). */
 export async function GET() {
   await connection();
@@ -23,15 +20,13 @@ export async function GET() {
     return NextResponse.json({ error: "Verify your work email to see your company's roles." }, { status: 403 });
   }
 
-  // Postings from the last 30 days that the scraper has seen recently. The giver's company is an existing ProxNet company.
+  // Every posting from the last 30 days at the giver's company, so anything posted in that window can be referred.
   const since = new Date(Date.now() - ROLE_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  const seenSince = new Date(Date.now() - ROLE_FRESH_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const { data, error } = await supabase
     .from("scraped_jobs")
     .select("id, title, location, url, posted_at, created_at")
     .ilike("company", escapeLike(me.company.trim()))
     .gte("posted_at", since)
-    .gte("created_at", seenSince)
     .order("created_at", { ascending: false })
     .limit(200);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
