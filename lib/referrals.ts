@@ -39,7 +39,7 @@ export async function getCompanyMembers(company: string, excludeUserId?: string,
 
   const { data, error } = await supabase
     .from("users")
-    .select("id, full_name, job_title, company, profile_photo_url, work_email_verified_at")
+    .select("id, full_name, job_title, company, profile_photo_url, visibility, work_email_verified_at")
     .eq("is_active", true)
     .eq("is_blocked", false)
     .not("company", "is", null)
