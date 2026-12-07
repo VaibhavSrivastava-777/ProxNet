@@ -2402,7 +2402,7 @@ export function ProfileForm({ initialUser }: Props) {
             [
               ["showCompany", "Show company", "Display your company name to nearby professionals"],
               ["showTitle", "Show job title", "Display your job title in search results"],
-              ["showPhoto", "Show photo", "Show your profile photo to others"],
+              ["showPhoto", "Show my photo on ProxNet", "Off by default. When on, other professionals can see your profile photo."],
             ] as const
           ).map(([key, label, description], idx, arr) => (
             <div

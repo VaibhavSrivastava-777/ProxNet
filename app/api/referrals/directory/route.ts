@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCompanyDirectory, normalizeCompany } from "@/lib/referrals";
+import { publicPhotoUrl } from "@/lib/photo-visibility";
 
 /**
  * Full searchable index (companies + professionals) for the referrals search box.
@@ -24,7 +25,7 @@ export async function GET() {
   const supabase = createAdminClient();
   const { data } = await supabase
     .from("users")
-    .select("id, full_name, job_title, company, profile_photo_url, work_email_verified_at")
+    .select("id, full_name, job_title, company, profile_photo_url, visibility, work_email_verified_at")
     .eq("is_active", true)
     .eq("is_blocked", false)
     .not("company", "is", null)
@@ -37,7 +38,7 @@ export async function GET() {
     title: m.job_title || null,
     company: (m.company ?? "").trim(),
     companyKey: normalizeCompany(m.company),
-    photo: m.profile_photo_url || null,
+    photo: publicPhotoUrl(m),
     verified: !!m.work_email_verified_at,
   }));
 

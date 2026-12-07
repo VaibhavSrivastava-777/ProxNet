@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { getCompanyMembers } from "@/lib/referrals";
+import { publicPhotoUrl } from "@/lib/photo-visibility";
 
 /** Professionals at a company who can give a referral (excludes the caller). */
 export async function GET(request: Request) {
@@ -16,7 +17,7 @@ export async function GET(request: Request) {
       id: m.id,
       name: m.full_name || "Professional",
       title: m.job_title || null,
-      photo: m.profile_photo_url || null,
+      photo: publicPhotoUrl(m),
       verified: !!m.work_email_verified_at,
     })),
   });

@@ -18,7 +18,7 @@ export function ProfilePreview({
   const visibility = user.visibility || {
     showCompany: true,
     showTitle: true,
-    showPhoto: true,
+    showPhoto: false,
   };
 
   const getInitials = (name?: string) => {
