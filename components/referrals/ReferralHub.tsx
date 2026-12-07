@@ -988,7 +988,12 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
     fetch("/api/referrals/open-roles", { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => {
-        const list: OpenRole[] = j.roles ?? [];
+        // Alphabetical by title, then location, so the dropdown is easy to scan.
+        const list: OpenRole[] = [...(j.roles ?? [])].sort(
+          (a: OpenRole, b: OpenRole) =>
+            (a.title ?? "").localeCompare(b.title ?? "", undefined, { sensitivity: "base" }) ||
+            (a.location ?? "").localeCompare(b.location ?? "", undefined, { sensitivity: "base" })
+        );
         setRoles(list);
         if (list.length > 0) setSource(list[0].id);
       })
@@ -1076,9 +1081,9 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
         {hasRoles && (
           <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--color-text-secondary)]">
             Role
-            <select className="input" value={source} onChange={(e) => setSource(e.target.value)}>
+            <select className="input text-[13px]" value={source} onChange={(e) => setSource(e.target.value)}>
               {roles!.map((r) => (
-                <option key={r.id} value={r.id}>
+                <option key={r.id} value={r.id} className="text-[13px]">
                   {r.title}
                   {r.location ? ` · ${r.location}` : ""}
                 </option>
