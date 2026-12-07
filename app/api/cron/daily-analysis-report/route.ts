@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getMemberCompanyKeys } from "@/lib/jobs/scrape-scope";
 
 export const maxDuration = 60;
 
@@ -7,7 +8,7 @@ const REPORT_TO = "proxnet.connect@gmail.com";
 const RETENTION_DAYS = 90;
 
 /**
- * End of day: email which companies were analysed in the last 24 hours.
+ * End of day: email which ProxNet member companies were analysed in the last 24 hours.
  * Counts and company names only; no names, emails or resume details.
  * Also deletes analysis results older than the retention period.
  */
@@ -42,15 +43,18 @@ async function handle(request: Request) {
     .limit(10000);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  type Agg = { company: string; analyses: number; users: Set<string>; titles: Set<string>; noInsider: number };
+  // Scope: ProxNet member companies only.
+  const memberKeys = await getMemberCompanyKeys(supabase);
+
+  type Agg = { company: string; analyses: number; users: Set<string> };
   const byCompany = new Map<string, Agg>();
   for (const r of rows ?? []) {
+    const name = ((r.company as string | null) ?? "").trim();
+    if (!name || !memberKeys.has(name.toLowerCase())) continue;
     const key = r.company_key as string;
-    const agg = byCompany.get(key) ?? { company: r.company as string, analyses: 0, users: new Set(), titles: new Set(), noInsider: 0 };
+    const agg = byCompany.get(key) ?? { company: name, analyses: 0, users: new Set() };
     agg.analyses += 1;
     agg.users.add(r.user_id as string);
-    if (r.job_title) agg.titles.add(r.job_title as string);
-    if ((r.insider_count as number) === 0) agg.noInsider += 1;
     byCompany.set(key, agg);
   }
 
@@ -66,22 +70,20 @@ async function handle(request: Request) {
   <td style="padding:8px;border-bottom:1px solid #eee;"><strong>${esc(c.company)}</strong></td>
   <td style="padding:8px;border-bottom:1px solid #eee;">${c.analyses}</td>
   <td style="padding:8px;border-bottom:1px solid #eee;">${c.users.size}</td>
-  <td style="padding:8px;border-bottom:1px solid #eee;">${c.noInsider}</td>
-  <td style="padding:8px;border-bottom:1px solid #eee;">${esc(Array.from(c.titles).slice(0, 5).join(", ") || "-")}</td>
 </tr>`
     )
     .join("");
 
   const html = `<div style="font-family:Arial,sans-serif;color:#191919;">
   <h2 style="margin:0 0 4px;">Daily job analysis report</h2>
-  <p style="margin:0 0 16px;color:#666;">${esc(day)} (IST). Last 24 hours.</p>
+  <p style="margin:0 0 16px;color:#666;">${esc(day)} (IST). Last 24 hours. ProxNet member companies only.</p>
   <p><strong>${totalAnalyses}</strong> analyses across <strong>${companies.length}</strong> companies.</p>
   ${
     companies.length === 0
       ? "<p>No job analyses in the last 24 hours.</p>"
       : `<table style="border-collapse:collapse;width:100%;font-size:14px;">
     <thead><tr style="text-align:left;background:#f5f5f5;">
-      <th style="padding:8px;">Company</th><th style="padding:8px;">Analyses</th><th style="padding:8px;">Users</th><th style="padding:8px;">No insider yet</th><th style="padding:8px;">Roles analysed</th>
+      <th style="padding:8px;">Company</th><th style="padding:8px;">Analyses</th><th style="padding:8px;">Users</th>
     </tr></thead>
     <tbody>${rowsHtml}</tbody>
   </table>`
@@ -89,12 +91,12 @@ async function handle(request: Request) {
 </div>`;
 
   const text =
-    `Daily job analysis report, ${day} (IST), last 24 hours.\n` +
+    `Daily job analysis report, ${day} (IST), last 24 hours, ProxNet member companies.\n` +
     `${totalAnalyses} analyses across ${companies.length} companies.\n\n` +
     (companies.length === 0
       ? "No job analyses in the last 24 hours.\n"
       : companies
-          .map((c) => `- ${c.company}: ${c.analyses} analyses, ${c.users.size} users, ${c.noInsider} with no insider yet`)
+          .map((c) => `- ${c.company}: ${c.analyses} analyses, ${c.users.size} users`)
           .join("\n") + "\n");
 
   const fromEmail = process.env.RESEND_FROM_EMAIL || "notifications@proxnet.in";

@@ -82,8 +82,8 @@ async function handleDailyDigest(request: Request) {
           details: resendData,
           reportSummary: {
             date: report.dateStr,
-            totalCompanies: report.companyMetrics.totalNetworkCompanies,
-            jobsScraped: report.goodIndicators.jobsScrapedYesterday,
+            totalCompanies: report.network.totalCompanies,
+            jobsAdded: report.jobs.addedYesterday,
           },
         },
         { status: 502 }
@@ -108,15 +108,13 @@ async function handleDailyDigest(request: Request) {
       recipient: toEmail,
       date: report.dateStr,
       metrics: {
-        totalNetworkCompanies: report.companyMetrics.totalNetworkCompanies,
-        totalCompetitorCompanies: report.companyMetrics.totalCompetitorCompanies,
-        incrementalCompanies: report.companyMetrics.incrementalNetworkCompanies,
-        jobsScrapedYesterday: report.goodIndicators.jobsScrapedYesterday,
-        newSignups: report.goodIndicators.newSignupsCount,
-        referralsYesterday: report.goodIndicators.referralThreadsCount,
-        stalledThreads: report.badIndicators.stalledThreadsCount,
-        uncoveredDemand: report.badIndicators.uncoveredDemandCount,
-        scraperErrors: report.badIndicators.scraperErrorsCount,
+        totalCompanies: report.network.totalCompanies,
+        newCompanies: report.network.newCompanies,
+        jobsAddedYesterday: report.jobs.addedYesterday,
+        newSignups: report.members.newSignups,
+        referralThreadsYesterday: report.referrals.threadsStarted,
+        stalledThreads: report.referrals.stalledThreads.length,
+        scraperFailures: report.jobs.scraperFailures.length,
       },
     });
   } catch (err: any) {

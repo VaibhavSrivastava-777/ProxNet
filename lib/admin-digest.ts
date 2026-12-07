@@ -9,37 +9,25 @@ export interface DailyDigestReport {
     startUtcIso: string;
     endUtcIso: string;
   };
-  companyMetrics: {
-    totalNetworkCompanies: number;
-    totalCompetitorCompanies: number;
-    totalConfiguredAts: number;
-    totalCompaniesWithJobs: number;
-    incrementalNetworkCompanies: number;
-    incrementalCompetitors: number;
+  network: {
+    totalCompanies: number; // companies with at least one ProxNet member
+    newCompanies: number;
     newCompanyNames: string[];
+    companiesWithLiveJobs: number;
   };
-  goodIndicators: {
-    newSignupsCount: number;
-    newSignups: Array<{ name: string; title: string; company: string; wallet: number }>;
-    pioneerBountiesCount: number;
-    pioneerCompanies: string[];
-    referralThreadsCount: number;
-    referralThreads: Array<{ threadId: string; role: string; company: string; createdAt: string }>;
-    referralMessagesCount: number;
-    jobsScrapedYesterday: number;
-    topJobCompanies: Array<{ company: string; count: number }>;
-    notificationsDelivered: number;
+  members: {
+    newSignups: number;
+    newSignupList: Array<{ name: string; title: string; company: string }>;
   };
-  badIndicators: {
-    scraperErrorsCount: number;
-    failedCompanies: Array<{ company: string; provider: string; notes: string }>;
-    uncoveredDemandCount: number;
-    uncoveredCompanies: Array<{ company: string; seekersCount: number }>;
-    stalledThreadsCount: number;
-    stalledThreads: Array<{ threadId: string; company: string; role: string; waitingHours: number }>;
-    incompleteSignupsCount: number;
-    incompleteUsers: Array<{ name: string; missing: string[] }>;
-    blockedUsersCount: number;
+  jobs: {
+    addedYesterday: number; // postings first stored yesterday, ProxNet companies only
+    topCompanies: Array<{ company: string; count: number }>;
+    scraperFailures: Array<{ company: string; provider: string; notes: string }>;
+  };
+  referrals: {
+    threadsStarted: number;
+    messagesSent: number;
+    stalledThreads: Array<{ company: string; role: string; waitingHours: number }>;
   };
 }
 
@@ -86,7 +74,8 @@ export function getPreviousDayIstBounds(referenceDate = new Date()): {
 }
 
 /**
- * Gathers and aggregates all metrics for the previous day
+ * Gathers the previous day's metrics for ProxNet companies and referrals only.
+ * Competitor, wallet, notification and moderation counts are intentionally excluded.
  */
 export async function generateDailyAdminDigestData(
   supabase: SupabaseClient,
@@ -95,165 +84,123 @@ export async function generateDailyAdminDigestData(
   const bounds = getPreviousDayIstBounds(referenceDate);
   const { startUtcIso, endUtcIso } = bounds;
 
-  // 1. COMPANY METRICS
+  // 1. MEMBERS & NETWORK COMPANIES
   const { data: allUsers } = await supabase
     .from("users")
-    .select("id, full_name, company, job_title, wallet, home_lat, created_at, is_blocked, profile_digest")
+    .select("id, full_name, company, job_title, created_at")
     .eq("is_active", true);
 
   const activeUsers = allUsers || [];
-  const networkCompaniesMap = new Map<string, string>();
-  const usersBeforeYesterday = activeUsers.filter((u) => u.created_at < startUtcIso);
-  const priorCompanyKeys = new Set(
-    usersBeforeYesterday
-      .map((u) => normalizeCompanyName(u.company || ""))
-      .filter((c) => isValidEnterprise(c))
-  );
-
-  const newCompanyNames: string[] = [];
+  const networkCompaniesMap = new Map<string, string>(); // key -> display name
   for (const u of activeUsers) {
     const raw = u.company?.trim();
     if (raw && isValidEnterprise(raw)) {
       const key = normalizeCompanyName(raw);
-      if (!networkCompaniesMap.has(key)) {
-        networkCompaniesMap.set(key, raw);
+      if (!networkCompaniesMap.has(key)) networkCompaniesMap.set(key, raw);
+    }
+  }
+  const networkKeys = new Set(networkCompaniesMap.keys());
+
+  const priorCompanyKeys = new Set(
+    activeUsers
+      .filter((u) => u.created_at < startUtcIso)
+      .map((u) => normalizeCompanyName(u.company || ""))
+      .filter((c) => isValidEnterprise(c))
+  );
+  const newCompanyNames: string[] = [];
+  for (const u of activeUsers) {
+    const key = normalizeCompanyName(u.company || "");
+    if (key && isValidEnterprise(key) && !priorCompanyKeys.has(key)) {
+      if (u.created_at >= startUtcIso && u.created_at <= endUtcIso) {
+        newCompanyNames.push(u.company!.trim());
+        priorCompanyKeys.add(key);
       }
     }
   }
 
-  // 2. ATS CONFIGS & COMPETITORS
-  const { data: atsConfigs } = await supabase.from("company_ats_config").select("*");
-  const configs = atsConfigs || [];
-
-  let totalCompetitors = 0;
-  let incrementalCompetitors = 0;
-  const failedCompanies: Array<{ company: string; provider: string; notes: string }> = [];
-
-  for (const c of configs) {
-    const notesStr = c.scrape_notes || "";
-    const isCompetitor = notesStr.includes('"is_competitor"') || notesStr.includes("competitor");
-    if (isCompetitor) {
-      totalCompetitors++;
-      if (c.created_at >= startUtcIso && c.created_at <= endUtcIso) {
-        incrementalCompetitors++;
-      }
-    }
-
-    if (
-      notesStr.toLowerCase().includes("fail") ||
-      notesStr.toLowerCase().includes("error") ||
-      c.provider === "error"
-    ) {
-      failedCompanies.push({
-        company: c.company_name,
-        provider: c.provider,
-        notes: notesStr.slice(0, 100),
-      });
-    }
-  }
-
-  // Check new signups yesterday
   const signupsYesterday = activeUsers.filter(
     (u) => u.created_at >= startUtcIso && u.created_at <= endUtcIso
   );
 
-  for (const u of signupsYesterday) {
-    const key = normalizeCompanyName(u.company || "");
-    if (key && isValidEnterprise(key) && !priorCompanyKeys.has(key)) {
-      newCompanyNames.push(u.company.trim());
-      priorCompanyKeys.add(key); // avoid double counting if multiple signups from same new company
-    }
-  }
-
-  // 3. JOBS INGESTION
-  const { data: scrapedJobsYesterday } = await supabase
+  // 2. JOBS (ProxNet companies only)
+  const { data: jobsYesterdayRaw } = await supabase
     .from("scraped_jobs")
     .select("company, created_at")
     .gte("created_at", startUtcIso)
     .lte("created_at", endUtcIso);
 
-  const jobsList = scrapedJobsYesterday || [];
-  const jobsCountByCompany: Record<string, number> = {};
-  for (const j of jobsList) {
-    if (j.company) {
-      jobsCountByCompany[j.company] = (jobsCountByCompany[j.company] || 0) + 1;
-    }
-  }
+  const jobsYesterday = (jobsYesterdayRaw || []).filter(
+    (j) => j.company && networkKeys.has(normalizeCompanyName(j.company))
+  );
 
-  const topJobCompanies = Object.entries(jobsCountByCompany)
+  const jobsCountByCompany: Record<string, number> = {};
+  for (const j of jobsYesterday) {
+    jobsCountByCompany[j.company] = (jobsCountByCompany[j.company] || 0) + 1;
+  }
+  const topCompanies = Object.entries(jobsCountByCompany)
     .map(([company, count]) => ({ company, count }))
     .sort((a, b) => b.count - a.count)
     .slice(0, 5);
 
-  const { data: allJobsDistinct } = await supabase.from("scraped_jobs").select("company");
-  const totalCompaniesWithJobs = new Set(
-    (allJobsDistinct || []).map((j) => normalizeCompanyName(j.company || "")).filter(Boolean)
+  const { data: allJobCompanies } = await supabase.from("scraped_jobs").select("company");
+  const companiesWithLiveJobs = new Set(
+    (allJobCompanies || [])
+      .map((j) => normalizeCompanyName(j.company || ""))
+      .filter((k) => k && networkKeys.has(k))
   ).size;
 
-  // 4. REFERRALS & CHATS
+  // 3. SCRAPER FAILURES (ProxNet companies only)
+  const { data: atsConfigs } = await supabase
+    .from("company_ats_config")
+    .select("company_name, provider, scrape_notes");
+  const scraperFailures = (atsConfigs || [])
+    .filter((c) => networkKeys.has(normalizeCompanyName(c.company_name || "")))
+    .filter((c) => {
+      const notes = (c.scrape_notes || "").toLowerCase();
+      return notes.includes("fail") || notes.includes("error") || c.provider === "error";
+    })
+    .map((c) => ({
+      company: c.company_name as string,
+      provider: c.provider as string,
+      notes: (c.scrape_notes || "").slice(0, 100),
+    }));
+
+  // 4. REFERRALS
   const { data: threadsYesterday } = await supabase
     .from("job_threads")
-    .select("id, post_id, created_at, status")
+    .select("id")
     .gte("created_at", startUtcIso)
     .lte("created_at", endUtcIso);
 
   const { data: messagesYesterday } = await supabase
     .from("job_messages")
-    .select("id, created_at")
+    .select("id")
     .gte("created_at", startUtcIso)
     .lte("created_at", endUtcIso);
 
-  // Fetch details for threads yesterday
-  const referralThreadsList: Array<{ threadId: string; role: string; company: string; createdAt: string }> = [];
-  for (const t of threadsYesterday || []) {
-    let companyName = "Unknown";
-    let roleName = "Referral Request";
-    if (t.post_id) {
-      const { data: post } = await supabase
-        .from("job_posts")
-        .select("company, role")
-        .eq("id", t.post_id)
-        .maybeSingle();
-      if (post) {
-        companyName = post.company || "Unknown";
-        roleName = post.role || "Referral Request";
-      }
-    }
-    referralThreadsList.push({
-      threadId: t.id,
-      company: companyName,
-      role: roleName,
-      createdAt: t.created_at,
-    });
-  }
-
-  // 5. STALLED REFERRAL THREADS (Candidate messaged 24h to 300h ago, no response from referrer)
+  // Stalled: active thread, only the initial message, waiting 24h to 300h with no reply
   const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const threeHundredHoursAgo = new Date(Date.now() - 300 * 60 * 60 * 1000).toISOString();
   const { data: olderActiveThreads } = await supabase
     .from("job_threads")
-    .select("id, post_id, created_at")
+    .select("id, post_id")
     .eq("status", "active")
     .lte("created_at", twentyFourHoursAgo)
     .gte("created_at", threeHundredHoursAgo)
     .limit(20);
 
-  const stalledThreads: Array<{ threadId: string; company: string; role: string; waitingHours: number }> = [];
+  const stalledThreads: Array<{ company: string; role: string; waitingHours: number }> = [];
   for (const ot of olderActiveThreads || []) {
     const { data: msgs } = await supabase
       .from("job_messages")
-      .select("sender_id, created_at")
+      .select("created_at")
       .eq("thread_id", ot.id)
       .order("created_at", { ascending: true });
 
-    // Stalled if only 1 message sent ever (initial pitch) within 24h - 300h
     if (msgs && msgs.length === 1) {
-      const hoursWaiting = Math.round(
-        (Date.now() - new Date(msgs[0].created_at).getTime()) / (1000 * 60 * 60)
-      );
-      if (hoursWaiting > 300) continue;
-      let comp = "Company";
-      let r = "Role";
+      const waitingHours = Math.round((Date.now() - new Date(msgs[0].created_at).getTime()) / (1000 * 60 * 60));
+      let company = "Company";
+      let role = "Role";
       if (ot.post_id) {
         const { data: p } = await supabase
           .from("job_posts")
@@ -261,108 +208,40 @@ export async function generateDailyAdminDigestData(
           .eq("id", ot.post_id)
           .maybeSingle();
         if (p) {
-          comp = p.company || comp;
-          r = p.role || r;
+          company = p.company || company;
+          role = p.role || role;
         }
       }
-      stalledThreads.push({
-        threadId: ot.id,
-        company: comp,
-        role: r,
-        waitingHours: hoursWaiting,
-      });
+      stalledThreads.push({ company, role, waitingHours });
     }
   }
-
-  // 6. UNCOVERED REFERRAL DEMAND
-  // Companies where users seek jobs or target companies, but ProxNet has 0 verified professionals
-  const { data: seekerPosts } = await supabase
-    .from("job_posts")
-    .select("company")
-    .eq("type", "seeker")
-    .eq("status", "active");
-
-  const seekerCompanyCounts: Record<string, number> = {};
-  for (const sp of seekerPosts || []) {
-    const cleanComp = sp.company?.trim();
-    if (cleanComp && isValidEnterprise(cleanComp)) {
-      const key = normalizeCompanyName(cleanComp);
-      // Check if any active user works here
-      if (!networkCompaniesMap.has(key)) {
-        seekerCompanyCounts[cleanComp] = (seekerCompanyCounts[cleanComp] || 0) + 1;
-      }
-    }
-  }
-
-  const uncoveredCompanies = Object.entries(seekerCompanyCounts).map(([company, count]) => ({
-    company,
-    seekersCount: count,
-  }));
-
-  // 7. INCOMPLETE SIGNUPS YESTERDAY
-  const incompleteUsers: Array<{ name: string; missing: string[] }> = [];
-  for (const u of signupsYesterday) {
-    const missing: string[] = [];
-    if (!u.company?.trim()) missing.push("Company");
-    if (!u.job_title?.trim()) missing.push("Job Title");
-    if (!u.home_lat) missing.push("Location");
-    if (missing.length > 0) {
-      incompleteUsers.push({
-        name: u.full_name || "Unnamed Member",
-        missing,
-      });
-    }
-  }
-
-  // 8. NOTIFICATIONS DELIVERED
-  const { count: notifCount } = await supabase
-    .from("in_app_notifications")
-    .select("id", { count: "exact", head: true })
-    .gte("created_at", startUtcIso)
-    .lte("created_at", endUtcIso);
-
-  // 9. BLOCKED USERS
-  const blockedUsersCount = activeUsers.filter((u) => u.is_blocked).length;
 
   return {
     dateStr: bounds.dateStr,
     period: bounds,
-    companyMetrics: {
-      totalNetworkCompanies: networkCompaniesMap.size,
-      totalCompetitorCompanies: totalCompetitors,
-      totalConfiguredAts: configs.length,
-      totalCompaniesWithJobs,
-      incrementalNetworkCompanies: newCompanyNames.length,
-      incrementalCompetitors,
+    network: {
+      totalCompanies: networkCompaniesMap.size,
+      newCompanies: newCompanyNames.length,
       newCompanyNames,
+      companiesWithLiveJobs,
     },
-    goodIndicators: {
-      newSignupsCount: signupsYesterday.length,
-      newSignups: signupsYesterday.map((u) => ({
+    members: {
+      newSignups: signupsYesterday.length,
+      newSignupList: signupsYesterday.map((u) => ({
         name: u.full_name || "Member",
-        title: u.job_title || "Professional",
-        company: u.company || "Company not specified",
-        wallet: u.wallet || 0,
+        title: u.job_title || "",
+        company: u.company || "",
       })),
-      pioneerBountiesCount: newCompanyNames.length,
-      pioneerCompanies: newCompanyNames,
-      referralThreadsCount: threadsYesterday?.length || 0,
-      referralThreads: referralThreadsList,
-      referralMessagesCount: messagesYesterday?.length || 0,
-      jobsScrapedYesterday: jobsList.length,
-      topJobCompanies,
-      notificationsDelivered: notifCount || 0,
     },
-    badIndicators: {
-      scraperErrorsCount: failedCompanies.length,
-      failedCompanies: failedCompanies.slice(0, 8),
-      uncoveredDemandCount: uncoveredCompanies.length,
-      uncoveredCompanies: uncoveredCompanies.slice(0, 5),
-      stalledThreadsCount: stalledThreads.length,
+    jobs: {
+      addedYesterday: jobsYesterday.length,
+      topCompanies,
+      scraperFailures: scraperFailures.slice(0, 8),
+    },
+    referrals: {
+      threadsStarted: threadsYesterday?.length || 0,
+      messagesSent: messagesYesterday?.length || 0,
       stalledThreads: stalledThreads.slice(0, 5),
-      incompleteSignupsCount: incompleteUsers.length,
-      incompleteUsers,
-      blockedUsersCount,
     },
   };
 }

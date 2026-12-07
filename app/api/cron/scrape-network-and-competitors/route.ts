@@ -5,6 +5,7 @@ import { STRATEGIES } from "@/lib/scrape-strategies";
 import { isJobEligible, normalizeJobUrl, normalizeJobTitle } from "@/lib/jobs/job-filters";
 import { mapAllNetworkCompetitors } from "@/lib/competitors/discover-competitors";
 import { batchValidateCompetitors } from "@/lib/competitors/validate-competitor-ats";
+import { fetchAllStoredJobsForCompany, getMemberCompanyKeys } from "@/lib/jobs/scrape-scope";
 
 export const maxDuration = 60;
 
@@ -120,20 +121,7 @@ async function handleScrape(request: Request) {
   }
 
   // Step 2: Fetch valid scrape targets from company_ats_config, restricted to ProxNet member companies
-  const { data: memberRows, error: memberErr } = await supabase
-    .from("users")
-    .select("company")
-    .not("company", "is", null);
-
-  if (memberErr) {
-    return NextResponse.json({ error: memberErr.message }, { status: 500 });
-  }
-
-  const memberCompanyKeys = new Set(
-    (memberRows || [])
-      .map(u => (u.company as string | null)?.trim().toLowerCase())
-      .filter((c): c is string => !!c)
-  );
+  const memberCompanyKeys = await getMemberCompanyKeys(supabase);
 
   let query = supabase
     .from("company_ats_config")
@@ -246,15 +234,15 @@ async function handleScrape(request: Request) {
       return eligible;
     });
 
-    // Query existing recent jobs for this company
-    const { data: existingRows } = await supabase
-      .from("scraped_jobs")
-      .select("url, title")
-      .ilike("company", target.company_name)
-      .gte("posted_at", cutoffIso);
-
-    const existingUrls = new Set((existingRows || []).map((r) => normalizeJobUrl(r.url)));
-    const existingTitles = new Set((existingRows || []).map((r) => normalizeJobTitle(r.title)));
+    // Every stored posting for this company (any age) blocks re-insertion, so saved jobs
+    // are never upserted again (that would reset created_at and inflate the daily digest).
+    const storedJobs = await fetchAllStoredJobsForCompany(supabase, target.company_name);
+    const existingUrls = new Set(storedJobs.map((r) => normalizeJobUrl(r.url)));
+    const existingTitles = new Set(
+      storedJobs
+        .filter((r) => r.posted_at && new Date(r.posted_at).getTime() >= Date.parse(cutoffIso))
+        .map((r) => normalizeJobTitle(r.title))
+    );
 
     const seenUrls = new Set<string>();
     const toInsert: typeof jobs = [];
