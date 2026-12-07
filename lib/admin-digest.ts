@@ -29,6 +29,10 @@ export interface DailyDigestReport {
     messagesSent: number;
     stalledThreads: Array<{ company: string; role: string; waitingHours: number }>;
   };
+  jobAnalyses: {
+    total: number; // analyses run yesterday for ProxNet companies
+    companies: Array<{ company: string; analyses: number; users: number }>;
+  };
 }
 
 /**
@@ -216,6 +220,28 @@ export async function generateDailyAdminDigestData(
     }
   }
 
+  // 5. JOB ANALYSES (ProxNet companies only, previous IST day)
+  const { data: analysesRaw } = await supabase
+    .from("job_analyses")
+    .select("company, company_key, user_id")
+    .gte("created_at", startUtcIso)
+    .lte("created_at", endUtcIso)
+    .limit(10000);
+
+  const analysisAgg = new Map<string, { company: string; analyses: number; users: Set<string> }>();
+  for (const r of analysesRaw || []) {
+    const name = ((r.company as string | null) ?? "").trim();
+    if (!name || !networkKeys.has(normalizeCompanyName(name))) continue;
+    const key = r.company_key as string;
+    const agg = analysisAgg.get(key) ?? { company: name, analyses: 0, users: new Set<string>() };
+    agg.analyses += 1;
+    agg.users.add(r.user_id as string);
+    analysisAgg.set(key, agg);
+  }
+  const analysisCompanies = Array.from(analysisAgg.values())
+    .map((a) => ({ company: a.company, analyses: a.analyses, users: a.users.size }))
+    .sort((a, b) => b.analyses - a.analyses);
+
   return {
     dateStr: bounds.dateStr,
     period: bounds,
@@ -242,6 +268,10 @@ export async function generateDailyAdminDigestData(
       threadsStarted: threadsYesterday?.length || 0,
       messagesSent: messagesYesterday?.length || 0,
       stalledThreads: stalledThreads.slice(0, 5),
+    },
+    jobAnalyses: {
+      total: analysisCompanies.reduce((n, c) => n + c.analyses, 0),
+      companies: analysisCompanies.slice(0, 10),
     },
   };
 }

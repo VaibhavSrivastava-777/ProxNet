@@ -91,8 +91,7 @@ Migrations live in `supabase/migrations`. For a clean run of the referral migrat
 | `/api/cron/event-reminders` | daily 02:30 | Event reminders |
 | `/api/cron/morning-reminders` | daily 03:30 | Morning reminders |
 | `/api/cron/purge-jobs` | daily 02:00 | Remove old job listings |
-| `/api/cron/daily-admin-digest` | daily 02:30 | Admin digest |
-| `/api/cron/daily-analysis-report` | daily 18:29 | Analysis report |
+| `/api/cron/daily-admin-digest` | daily 02:30 UTC (08:00 IST) | Combined ProxNet Daily Pulse (incl. job analyses), sent to the recipients set in the admin Communications tab |
 
 Cron routes accept `CRON_SECRET` as a bearer token, or Vercel's `x-vercel-cron` header.
 

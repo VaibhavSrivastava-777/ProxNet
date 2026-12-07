@@ -17,10 +17,11 @@ const kpi = (label: string, value: number, sub: string) => `
   </td>`;
 
 /**
- * Daily Pulse for the ProxNet team. Covers ProxNet member companies and referral activity only.
+ * Combined morning email for the ProxNet team: member companies, referrals, job ingestion,
+ * job analyses and scraper failures. ProxNet member companies only.
  */
 export function buildDailyDigestEmailHtml(report: DailyDigestReport): { subject: string; html: string } {
-  const { dateStr, network, members, jobs, referrals } = report;
+  const { dateStr, network, members, jobs, referrals, jobAnalyses } = report;
   const subject = `ProxNet Daily Pulse: ${dateStr}`;
 
   const signupRows = members.newSignupList.length
@@ -60,6 +61,16 @@ export function buildDailyDigestEmailHtml(report: DailyDigestReport): { subject:
       (f) => `<tr>
         <td style="padding:6px 0;border-bottom:1px solid #f1f5f9;font-size:13px;color:#0f172a;">${esc(f.company)} <span style="color:#64748b;">(${esc(f.provider)})</span></td>
         <td style="padding:6px 0;border-bottom:1px solid #f1f5f9;font-size:12px;color:#b91c1c;">${esc(f.notes)}</td>
+      </tr>`
+    )
+    .join("");
+
+  const analysisRows = jobAnalyses.companies
+    .map(
+      (c) => `<tr>
+        <td style="padding:6px 0;border-bottom:1px solid #f1f5f9;font-size:13px;color:#0f172a;">${esc(c.company)}</td>
+        <td align="right" style="padding:6px 0;border-bottom:1px solid #f1f5f9;font-size:13px;color:#0f172a;">${c.analyses}</td>
+        <td align="right" style="padding:6px 0;border-bottom:1px solid #f1f5f9;font-size:13px;color:#475569;">${c.users}</td>
       </tr>`
     )
     .join("");
@@ -109,6 +120,17 @@ export function buildDailyDigestEmailHtml(report: DailyDigestReport): { subject:
             topRows
               ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">${topRows}</table>`
               : emptyLine("No new postings from ProxNet companies yesterday.")
+          }
+
+          ${sectionTitle("Job analyses (ProxNet companies)")}
+          ${
+            analysisRows
+              ? `<div style="font-size:12px;color:#64748b;margin-bottom:6px;">${jobAnalyses.total} analyses across ${jobAnalyses.companies.length} companies</div>
+                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                   <tr><th align="left" style="font-size:11px;color:#64748b;font-weight:600;padding-bottom:4px;">Company</th><th align="right" style="font-size:11px;color:#64748b;font-weight:600;padding-bottom:4px;">Analyses</th><th align="right" style="font-size:11px;color:#64748b;font-weight:600;padding-bottom:4px;">Users</th></tr>
+                   ${analysisRows}
+                 </table>`
+              : emptyLine("No job analyses for ProxNet companies yesterday.")
           }
 
           ${sectionTitle("Needs attention")}

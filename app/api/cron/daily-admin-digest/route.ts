@@ -3,8 +3,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getAdminSession } from "@/lib/admin-session";
 import { generateDailyAdminDigestData } from "@/lib/admin-digest";
 import { buildDailyDigestEmailHtml } from "@/lib/email/daily-digest-email";
+import { getDigestRecipients } from "@/lib/app-settings";
 
 export const maxDuration = 60;
+
+const ANALYSIS_RETENTION_DAYS = 90;
 
 export async function GET(request: Request) {
   return handleDailyDigest(request);
@@ -14,6 +17,10 @@ export async function POST(request: Request) {
   return handleDailyDigest(request);
 }
 
+/**
+ * Morning cron (08:00 IST): one combined ProxNet Daily Pulse email for the previous IST day.
+ * Recipients come from the admin settings; `?to=` overrides them for manual testing.
+ */
 async function handleDailyDigest(request: Request) {
   // 1. Authorization: Vercel Cron Secret, Cron Header, Admin Session, or ?secret= param
   const authHeader = request.headers.get("authorization");
@@ -44,20 +51,24 @@ async function handleDailyDigest(request: Request) {
     return NextResponse.json({ error: "Missing RESEND_API_KEY" }, { status: 500 });
   }
 
-  // Target recipient specified by user: ProxNet.Connect@Gmail.com
-  const toEmail = url.searchParams.get("to") || "ProxNet.Connect@Gmail.com";
   const fromEmail = process.env.RESEND_FROM_EMAIL || "notifications@proxnet.in";
+  const override = url.searchParams.get("to");
+  const recipients = override ? [override] : await getDigestRecipients(supabase);
 
   try {
-    // 2. Generate daily report metrics
-    console.log(`[daily-admin-digest] Generating previous day metrics...`);
+    // 2. Metrics for the previous IST day
     const report = await generateDailyAdminDigestData(supabase);
 
-    // 3. Build HTML email
+    // Retention for job analyses (runs whether or not the email goes out)
+    const cutoff = new Date(Date.now() - ANALYSIS_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    const { error: purgeErr } = await supabase.from("job_analyses").delete().lt("created_at", cutoff);
+    if (purgeErr) console.warn("[daily-admin-digest] analysis purge failed:", purgeErr.message);
+
+    // 3. Build the combined HTML email
     const { subject, html } = buildDailyDigestEmailHtml(report);
 
     // 4. Send via Resend API
-    console.log(`[daily-admin-digest] Sending executive digest email to ${toEmail} from ${fromEmail}...`);
+    console.log(`[daily-admin-digest] Sending Daily Pulse to ${recipients.length} recipient(s) from ${fromEmail}...`);
     const resendRes = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: {
@@ -66,7 +77,7 @@ async function handleDailyDigest(request: Request) {
       },
       body: JSON.stringify({
         from: `ProxNet <${fromEmail}>`,
-        to: toEmail,
+        to: recipients,
         subject,
         html,
       }),
@@ -97,7 +108,7 @@ async function handleDailyDigest(request: Request) {
       await supabase.from("email_notifications_log").insert({
         notification_type: "daily_admin_digest",
         subject,
-        recipient_email: toEmail,
+        recipient_email: recipients.join(", "),
         sent_at: new Date().toISOString(),
       });
     } catch {}
@@ -105,7 +116,7 @@ async function handleDailyDigest(request: Request) {
     return NextResponse.json({
       success: true,
       messageId: resendData.id,
-      recipient: toEmail,
+      recipients,
       date: report.dateStr,
       metrics: {
         totalCompanies: report.network.totalCompanies,
@@ -114,11 +125,13 @@ async function handleDailyDigest(request: Request) {
         newSignups: report.members.newSignups,
         referralThreadsYesterday: report.referrals.threadsStarted,
         stalledThreads: report.referrals.stalledThreads.length,
+        jobAnalyses: report.jobAnalyses.total,
         scraperFailures: report.jobs.scraperFailures.length,
       },
     });
-  } catch (err: any) {
+  } catch (err) {
     console.error("[daily-admin-digest] Unexpected error generating digest:", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    const message = err instanceof Error ? err.message : "Unknown error";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
