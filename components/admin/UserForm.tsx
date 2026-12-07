@@ -160,17 +160,11 @@ const emptyUser = {
   job_title: "",
   profile_photo_url: "",
   linkedin_profile_url: "",
-  anonymous_name: "",
-  home_lat: "",
-  home_lng: "",
-  office_lat: "",
-  office_lng: "",
-  active_location: "home" as const,
   is_active: true,
   is_blocked: false,
   about: "",
   professional_bio: "",
-  wallet: 0,
+  open_to_referrals: true,
   tags: [] as string[],
 };
 
@@ -185,17 +179,11 @@ export function UserForm({ user, onSuccess }: Props) {
           job_title: user.job_title ?? "",
           profile_photo_url: user.profile_photo_url ?? "",
           linkedin_profile_url: user.linkedin_profile_url ?? "",
-          anonymous_name: user.anonymous_name ?? "",
-          home_lat: user.home_lat?.toString() ?? "",
-          home_lng: user.home_lng?.toString() ?? "",
-          office_lat: user.office_lat?.toString() ?? "",
-          office_lng: user.office_lng?.toString() ?? "",
-          active_location: user.active_location,
           is_active: user.is_active,
           is_blocked: user.is_blocked || false,
           about: user.about ?? "",
           professional_bio: user.professional_bio ?? "",
-          wallet: user.wallet ?? 0,
+          open_to_referrals: user.open_to_referrals === true,
           tags: user.tags ?? [],
         }
       : emptyUser
@@ -412,17 +400,11 @@ export function UserForm({ user, onSuccess }: Props) {
       job_title: form.job_title || null,
       profile_photo_url: form.profile_photo_url || null,
       linkedin_profile_url: form.linkedin_profile_url || null,
-      anonymous_name: form.anonymous_name || null,
-      home_lat: form.home_lat ? Number(form.home_lat) : null,
-      home_lng: form.home_lng ? Number(form.home_lng) : null,
-      office_lat: form.office_lat ? Number(form.office_lat) : null,
-      office_lng: form.office_lng ? Number(form.office_lng) : null,
-      active_location: form.active_location,
       is_active: form.is_active,
       is_blocked: form.is_blocked,
       about: form.about || null,
       professional_bio: form.professional_bio || null,
-      wallet: Number(form.wallet) || 0,
+      open_to_referrals: form.open_to_referrals,
       tags: form.tags,
     };
 
@@ -773,19 +755,6 @@ export function UserForm({ user, onSuccess }: Props) {
           </div>
 
           <div>
-            <label className="label">Anonymous Alias Name</label>
-            <input
-              className="input"
-              value={form.anonymous_name}
-              placeholder="e.g. Professional-1234"
-              onChange={(e) => setForm({ ...form, anonymous_name: e.target.value })}
-            />
-            <p className="text-[10px] text-[var(--color-text-secondary)] mt-1">
-              Shown instead of your name in anonymous chats.
-            </p>
-          </div>
-
-          <div>
             <label className="label">Company</label>
             <AutocompleteInput
               type="company"
@@ -851,17 +820,11 @@ export function UserForm({ user, onSuccess }: Props) {
       {/* ── 5. Section: Admin & Account Controls (ShieldIcon) ── */}
       <CollapsibleSection icon={ShieldIcon} title="Admin & Account Controls" defaultOpen>
         <div className="space-y-4">
-          <div>
-            <label className="label">Wallet Balance Credits</label>
-            <input
-              type="number"
-              className="input w-full"
-              value={form.wallet}
-              onChange={(e) => setForm({ ...form, wallet: Number(e.target.value) })}
-            />
-            <p className="text-[10px] text-[var(--color-text-secondary)] mt-1">
-              Credit balance for ProxNet AI assistant prompts.
-            </p>
+          <div className="rounded-lg border border-[var(--color-border-light)] p-3 text-sm space-y-1.5">
+            <p className="m-0"><span className="font-semibold">Work email:</span> {user?.work_email_verified_at ? `Verified (${user.work_email_domain ?? "domain unknown"})` : "Not verified"}</p>
+            <p className="m-0"><span className="font-semibold">Resume:</span> {user?.resume_url ? "Uploaded" : "None"}</p>
+            <p className="m-0"><span className="font-semibold">Photo shown to others:</span> {user?.visibility?.showPhoto === true ? "Yes (opted in)" : "No (hidden by default)"}</p>
+            <p className="m-0 text-[10px] text-[var(--color-text-secondary)]">Set by the professional. Verification and photo visibility are read-only here.</p>
           </div>
 
           <div className="flex items-center gap-6 pt-2">
@@ -873,6 +836,16 @@ export function UserForm({ user, onSuccess }: Props) {
                 className="w-4 h-4 rounded border-[var(--color-border)] text-[var(--color-primary)]"
               />
               Active User
+            </label>
+
+            <label className="flex items-center gap-2 text-sm font-semibold cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={form.open_to_referrals}
+                onChange={(e) => setForm({ ...form, open_to_referrals: e.target.checked })}
+                className="w-4 h-4 rounded border-[var(--color-border)] text-[var(--color-primary)]"
+              />
+              Open to referrals
             </label>
 
             <label className="flex items-center gap-2 text-sm font-semibold text-red-600 cursor-pointer select-none">
