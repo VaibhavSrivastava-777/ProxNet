@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getAdminSession } from "@/lib/admin-session";
 import { STRATEGIES } from "@/lib/scrape-strategies";
 import { isJobEligible, normalizeJobUrl, normalizeJobTitle } from "@/lib/jobs/job-filters";
+import { fetchAllStoredJobsForCompany, getMemberCompanyKeys } from "@/lib/jobs/scrape-scope";
 
 export const maxDuration = 60;
 
@@ -83,28 +84,12 @@ export async function GET(request: Request) {
     }
   }
 
-  // If user targets are fewer than 10, backfill with oldest unscraped network boards
-  if (companySet.size < 10 && globalConfigs && globalConfigs.length > 0) {
-    const sorted = [...globalConfigs].sort((a, b) => {
-      if (!a.last_scraped_at) return -1;
-      if (!b.last_scraped_at) return 1;
-      return new Date(a.last_scraped_at).getTime() - new Date(b.last_scraped_at).getTime();
-    });
-    for (const c of sorted) {
-      if (companySet.size >= 10) break;
-      const key = c.company_name.toLowerCase().trim();
-      if (!companySet.has(key)) {
-        companySet.set(key, {
-          company_name: c.company_name,
-          ats_provider: c.provider,
-          ats_board_token: c.board_token_or_url || "",
-          careers_url: c.board_token_or_url || "",
-        });
-      }
-    }
-  }
-
-  const targets = Array.from(companySet.values()).slice(0, 10);
+  // Scope: only companies with ProxNet members. Other companies are not scraped,
+  // and there is no backfill from the wider network.
+  const memberKeys = await getMemberCompanyKeys(supabase);
+  const targets = Array.from(companySet.values())
+    .filter((t) => memberKeys.has(t.company_name.trim().toLowerCase()))
+    .slice(0, 10);
 
   if (targets.length === 0) {
     return NextResponse.json({ success: true, message: "No scrapeable target companies found." });
@@ -172,14 +157,15 @@ export async function GET(request: Request) {
     });
 
     // Query existing recent (< 30 days) jobs for this company to prevent duplicate scraping and embedding
-    const { data: existingRows } = await supabase
-      .from("scraped_jobs")
-      .select("url, title")
-      .ilike("company", target.company_name)
-      .gte("posted_at", cutoffIso);
-
-    const existingUrls = new Set((existingRows || []).map(r => normalizeJobUrl(r.url)));
-    const existingTitles = new Set((existingRows || []).map(r => normalizeJobTitle(r.title)));
+    // Every stored posting for this company (any age) blocks re-insertion, so saved jobs
+    // are never upserted again (that would reset created_at and inflate the daily digest).
+    const storedJobs = await fetchAllStoredJobsForCompany(supabase, target.company_name);
+    const existingUrls = new Set(storedJobs.map(r => normalizeJobUrl(r.url)));
+    const existingTitles = new Set(
+      storedJobs
+        .filter(r => r.posted_at && new Date(r.posted_at).getTime() >= Date.parse(cutoffIso))
+        .map(r => normalizeJobTitle(r.title))
+    );
 
     const seenBatchUrls = new Set<string>();
     const toProcess: typeof jobs = [];

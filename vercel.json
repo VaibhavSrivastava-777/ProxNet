@@ -29,10 +29,6 @@
       "schedule": "0 1 * * *"
     },
     {
-      "path": "/api/cron/daily-analysis-report",
-      "schedule": "29 18 * * *"
-    },
-    {
       "path": "/api/cron/referral-timers",
       "schedule": "15 3 * * *"
     },
