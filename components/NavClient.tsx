@@ -1114,20 +1114,6 @@ export function NavClient({ session, userName, userId, profileComplete = false }
                           {userName || "User"}
                         </p>
                         <p className="text-caption truncate text-[var(--color-text-secondary)]">Logged in</p>
-                        {walletBalance !== null && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDesktopMenuOpen(false);
-                              setShowRechargeModal(true);
-                            }}
-                            className="mt-2 w-full flex items-center justify-between text-xs font-semibold text-[var(--color-primary)] bg-[var(--color-surface-hover)] hover:bg-[var(--color-primary-subtle)] px-2 py-1 rounded transition-colors cursor-pointer border-none"
-                            title="Click to view or recharge credits"
-                          >
-                            <span>Credits</span>
-                            <span>{walletBalance} ⚡</span>
-                          </button>
-                        )}
                       </div>
                       <Link
                         href="/profile"
@@ -1254,20 +1240,6 @@ export function NavClient({ session, userName, userId, profileComplete = false }
                         {userName || "User"}
                       </p>
                       <p className="text-caption truncate text-[var(--color-text-secondary)]">Logged in</p>
-                      {walletBalance !== null && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMobileMenuOpen(false);
-                            setShowRechargeModal(true);
-                          }}
-                          className="mt-2 w-full flex items-center justify-between text-xs font-semibold text-[var(--color-primary)] bg-[var(--color-surface-hover)] hover:bg-[var(--color-primary-subtle)] px-2 py-1 rounded transition-colors cursor-pointer border-none"
-                          title="Click to view or recharge credits"
-                        >
-                          <span>Credits</span>
-                          <span>{walletBalance} ⚡</span>
-                        </button>
-                      )}
                     </div>
                     <Link
                       href="/profile"
