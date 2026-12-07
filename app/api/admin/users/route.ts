@@ -84,6 +84,7 @@ export async function POST(request: Request) {
       about: body.about ?? null,
       professional_bio: body.professional_bio ?? null,
       wallet: body.wallet ?? 0,
+      open_to_referrals: body.open_to_referrals ?? true,
       tags: body.tags ?? [],
       created_at: now,
       updated_at: now,

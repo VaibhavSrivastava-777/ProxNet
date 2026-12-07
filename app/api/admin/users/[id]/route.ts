@@ -55,6 +55,7 @@ export async function PATCH(
     "professional_bio",
     "wallet",
     "tags",
+    "open_to_referrals",
   ] as const;
 
   for (const f of fields) {
