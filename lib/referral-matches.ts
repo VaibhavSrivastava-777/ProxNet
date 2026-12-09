@@ -22,6 +22,10 @@ export type Match = {
   insiderCount: number;
   replyTime: string | null;
   logoUrl: string | null;
+  /** Members at this company who have not verified yet ("N more joining soon"). */
+  joiningSoon: number;
+  /** The seeker asked to be told when someone verified joins this company. */
+  interested: boolean;
 };
 
 export type InProgress = { company: string; status: string; requestId: string };
@@ -53,8 +57,7 @@ export async function getMatchesForSeeker(seekerId: string) {
       .limit(100),
     supabase
       .from("users")
-      .select("id, company, work_email_verified_at")
-      .not("work_email_verified_at", "is", null)
+      .select("id, company, work_email_verified_at, employment_status")
       .not("company", "is", null)
       .eq("is_active", true)
       .eq("is_blocked", false)
@@ -77,14 +80,28 @@ export async function getMatchesForSeeker(seekerId: string) {
   }));
 
   // Verified insiders per company, minus anyone the seeker should not be offered (declined, or already working on it).
+  // Unverified members are counted separately ("joining soon"). Between-jobs members are never givers.
   const insiderIdsByCompany = new Map<string, string[]>();
+  const joiningByCompany = new Map<string, number>();
   for (const u of insiders ?? []) {
-    if (!isWorkEmailFresh(u.work_email_verified_at) || excluded.has(u.id as string)) continue;
+    if (u.employment_status === "between_jobs" || excluded.has(u.id as string)) continue;
     const key = normalizeCompany(u.company);
     if (!key) continue;
-    insiderIdsByCompany.set(key, [...(insiderIdsByCompany.get(key) ?? []), u.id as string]);
+    if (isWorkEmailFresh(u.work_email_verified_at)) {
+      insiderIdsByCompany.set(key, [...(insiderIdsByCompany.get(key) ?? []), u.id as string]);
+    } else {
+      joiningByCompany.set(key, (joiningByCompany.get(key) ?? 0) + 1);
+    }
   }
 
+  const { data: interestRows } = await supabase
+    .from("company_interest")
+    .select("company_key")
+    .eq("user_id", seekerId)
+    .limit(500);
+  const interestKeys = new Set((interestRows ?? []).map((r) => r.company_key as string));
+
+  // Roles need a verified insider now, or unverified members who are joining (so the seeker can ask to be told).
   const jobs = (jobRows ?? []).filter((j) => {
     const key = normalizeCompany(j.company);
     return key && key !== seekerCompany && !inProgressCompanies.has(key) && (insiderIdsByCompany.get(key)?.length ?? 0) > 0;
@@ -138,6 +155,8 @@ export async function getMatchesForSeeker(seekerId: string) {
       insiderCount: ids.length,
       replyTime: replyTimeLabel(median),
       logoUrl: logoByKey.get(key) ?? null,
+      joiningSoon: joiningByCompany.get(key) ?? 0,
+      interested: interestKeys.has(key),
     };
   });
 
