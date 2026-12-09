@@ -120,7 +120,6 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
   // Coming from the job-fit analyzer: /referrals?company=...&role=...
   const searchParams = useSearchParams();
   const requestedCompany = searchParams.get("company");
-  const requestedRole = searchParams.get("role");
   const autoCompany =
     requestedCompany && requestedCompany !== dismissedCompany && companies
       ? companies.find((c) => c.name.toLowerCase() === requestedCompany.toLowerCase()) ?? null
@@ -559,70 +558,6 @@ function SkeletonList() {
   );
 }
 
-function TabButton({
-  active,
-  onClick,
-  icon,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  icon: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={`flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2 text-sm font-semibold transition-all active:scale-[0.97] sm:flex-none sm:rounded-full sm:px-4 sm:py-1.5 ${
-        active
-          ? "bg-[var(--color-primary)] text-[var(--color-text-inverse)] shadow-sm sm:bg-[var(--color-primary)]"
-          : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]"
-      }`}
-    >
-      {icon}
-      {children}
-    </button>
-  );
-}
-
-/** Inline outline icons (no icon library in this project). */
-function TabIcon({ children }: { children: React.ReactNode }) {
-  return (
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
-      {children}
-    </svg>
-  );
-}
-
-function SearchIcon() {
-  return (
-    <TabIcon>
-      <circle cx="11" cy="11" r="7" />
-      <path d="M20 20l-3.5-3.5" />
-    </TabIcon>
-  );
-}
-
-function InboxIcon() {
-  return (
-    <TabIcon>
-      <path d="M22 12h-6l-2 3h-4l-2-3H2" />
-      <path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
-    </TabIcon>
-  );
-}
-
-function SendIcon() {
-  return (
-    <TabIcon>
-      <path d="M22 2L11 13" />
-      <path d="M22 2l-7 20-4-9-9-4 20-7z" />
-    </TabIcon>
-  );
-}
-
 /** Step 1: company logos. Step 2: professionals at that company. */
 type FindProps = React.ComponentProps<typeof CompanyBrowse>;
 
@@ -909,16 +844,6 @@ function RequestList({
         );
       })}
     </ul>
-  );
-}
-
-function UsersIcon() {
-  return (
-    <TabIcon>
-      <circle cx="9" cy="8" r="3.5" />
-      <path d="M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5" />
-      <path d="M16 4.6a3.5 3.5 0 010 6.8M18.5 14.7c1.5.7 2.4 2.5 2.7 5.3" />
-    </TabIcon>
   );
 }
 
