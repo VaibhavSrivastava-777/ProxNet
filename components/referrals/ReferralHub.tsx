@@ -196,7 +196,20 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
 
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
-      <h1 className="text-h2 m-0">Referrals</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-h2 m-0">Referrals</h1>
+        <Link
+          href="/how-to/get-verified"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--color-lilac-subtle)] px-4 text-sm font-semibold text-[var(--color-text)] no-underline"
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="var(--color-primary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5" />
+            <line x1="12" y1="17.5" x2="12" y2="17.5" />
+          </svg>
+          How ProxNet Works
+        </Link>
+      </div>
 
       {!hasResume && <ResumeBanner />}
 
