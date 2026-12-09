@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-export type SearchCompany = { key: string; name: string; count: number; verifiedCount: number; logoUrl: string | null };
+export type SearchCompany = { key: string; name: string; count: number; verifiedCount: number; domain: string | null };
 type SearchPerson = {
   id: string;
   name: string;

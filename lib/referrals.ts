@@ -82,14 +82,10 @@ export async function getCompanyDirectory() {
     }
   }
 
-  // Logo: the stored logo, else the company's verified domain via the logo service.
-  const { data: logos } = await supabase.from("companies").select("name_key, name, logo_url, domain");
-  const logoByKey = new Map(
-    (logos ?? []).map((c) => {
-      const domain = (c.domain as string | null)?.trim().toLowerCase();
-      const fallback = domain ? `https://logos.hunter.io/${domain}` : null;
-      return [c.name_key as string, (c.logo_url as string | null) || fallback] as const;
-    })
+  // Domain: the company's verified domain (from work-email verification), shown as plain text.
+  const { data: domains } = await supabase.from("companies").select("name_key, domain");
+  const domainByKey = new Map(
+    (domains ?? []).map((c) => [c.name_key as string, (c.domain as string | null)?.trim().toLowerCase() || null] as const)
   );
 
   return Array.from(counts.entries())
@@ -98,7 +94,7 @@ export async function getCompanyDirectory() {
       name: v.name,
       count: v.count,
       verifiedCount: v.verifiedCount,
-      logoUrl: logoByKey.get(key) ?? null,
+      domain: domainByKey.get(key) ?? null,
     }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }

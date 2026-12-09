@@ -21,7 +21,7 @@ export type Match = {
   fit: number | null;
   insiderCount: number;
   replyTime: string | null;
-  logoUrl: string | null;
+  domain: string | null;
   /** Members at this company who have not verified yet ("N more joining soon"). */
   joiningSoon: number;
   /** The seeker asked to be told when someone verified joins this company. */
@@ -125,15 +125,12 @@ export async function getMatchesForSeeker(seekerId: string) {
     }
   }
 
-  // Logos: the stored logo, else the verified company domain (same rule as the referral directory).
+  // Company domains (verified through work email), shown as plain text instead of logos.
   const { data: companyRows } = jobs.length
-    ? await supabase.from("companies").select("name_key, logo_url, domain").limit(5000)
-    : { data: [] as { name_key: string; logo_url: string | null; domain: string | null }[] };
-  const logoByKey = new Map(
-    (companyRows ?? []).map((c) => {
-      const domain = c.domain?.trim().toLowerCase();
-      return [c.name_key, c.logo_url || (domain ? `https://logos.hunter.io/${domain}` : null)] as const;
-    })
+    ? await supabase.from("companies").select("name_key, domain").limit(5000)
+    : { data: [] as { name_key: string; domain: string | null }[] };
+  const domainByKey = new Map(
+    (companyRows ?? []).map((c) => [c.name_key, c.domain?.trim().toLowerCase() || null] as const)
   );
 
   const allInsiderIds = jobs.flatMap((j) => insiderIdsByCompany.get(normalizeCompany(j.company)) ?? []);
@@ -154,7 +151,7 @@ export async function getMatchesForSeeker(seekerId: string) {
       fit: seekerEmbedding ? fitForCandidate(roleEmbeddings.get(j.id as string) ?? null, seekerEmbedding) : null,
       insiderCount: ids.length,
       replyTime: replyTimeLabel(median),
-      logoUrl: logoByKey.get(key) ?? null,
+      domain: domainByKey.get(key) ?? null,
       joiningSoon: joiningByCompany.get(key) ?? 0,
       interested: interestKeys.has(key),
     };
