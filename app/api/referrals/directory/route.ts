@@ -28,7 +28,7 @@ export async function GET() {
   const supabase = createAdminClient();
   const { data } = await supabase
     .from("users")
-    .select("id, full_name, job_title, company, profile_photo_url, visibility, work_email_verified_at")
+    .select("id, full_name, job_title, company, profile_photo_url, visibility, work_email_verified_at, employment_status")
     .eq("is_active", true)
     .eq("is_blocked", false)
     .not("company", "is", null)
@@ -36,7 +36,10 @@ export async function GET() {
     .limit(5000);
 
   const excluded = await getExcludedGiverIds(user.id);
-  const people = (data ?? []).filter((m) => !excluded.has(m.id)).map((m) => ({
+  // Between-jobs professionals are not listed as givers (PRD H3).
+  const people = (data ?? [])
+    .filter((m) => !excluded.has(m.id) && m.employment_status !== "between_jobs")
+    .map((m) => ({
     id: m.id,
     name: m.full_name || "Professional",
     title: m.job_title || null,

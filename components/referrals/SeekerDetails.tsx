@@ -12,6 +12,7 @@ type Prefs = {
   notice_period: "immediate" | "15" | "30" | "60" | "90" | null;
   actively_looking_until: string | null;
   former_employee_verified_at: string | null;
+  show_name_to_verified: boolean;
 };
 
 const NOTICE_LABEL: Record<string, string> = {
@@ -35,6 +36,7 @@ export function SeekerDetails() {
   const [roles, setRoles] = useState("");
   const [notice, setNotice] = useState("");
   const [looking, setLooking] = useState(false);
+  const [showName, setShowName] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [codeEmail, setCodeEmail] = useState("");
@@ -50,6 +52,7 @@ export function SeekerDetails() {
     setRoles((p.target_roles ?? []).join(", "));
     setNotice(p.notice_period ?? "");
     setLooking(!!p.actively_looking_until && Date.parse(p.actively_looking_until) > Date.now());
+    setShowName(!!p.show_name_to_verified);
   };
 
   useEffect(() => {
@@ -87,6 +90,7 @@ export function SeekerDetails() {
       targetRoles,
       noticePeriod: notice || null,
       activelyLooking: looking,
+      showNameToVerified: status === "between_jobs" ? showName : undefined,
     });
     setBusy(false);
     if (!ok) return setMessage({ kind: "err", text: json.error || "Could not save your details." });
@@ -196,6 +200,18 @@ export function SeekerDetails() {
           ))}
         </select>
       </label>
+
+      {status === "between_jobs" && (
+        <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm">
+          <input type="checkbox" className="mt-1" checked={showName} onChange={(e) => setShowName(e.target.checked)} />
+          <span>
+            <span className="font-semibold">Show my name to verified professionals</span>
+            <span className="block text-[var(--color-text-secondary)]">
+              Verified professionals who receive an offer from you will see your name before they accept. Off by default.
+            </span>
+          </span>
+        </label>
+      )}
 
       <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm">
         <input type="checkbox" className="mt-1" checked={looking} onChange={(e) => setLooking(e.target.checked)} />
