@@ -13,6 +13,7 @@
 import { createHmac, randomInt, timingSafeEqual } from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
+import { notify } from "@/lib/referrals";
 
 export const CODE_TTL_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
@@ -25,6 +26,27 @@ const FREE_EMAIL_DOMAINS = new Set([
   "live.com", "msn.com", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me", "protonmail.com",
   "rediffmail.com", "zoho.com", "gmx.com", "mail.com", "yandex.com", "tutanota.com", "qq.com",
 ]);
+
+/** Tells people who asked to be notified (section 5, "notify me") that someone verified at this company. */
+async function notifyCompanyInterest(joinerId: string, companyName: string): Promise<void> {
+  const key = companyName.trim().toLowerCase();
+  if (!key) return;
+  const supabase = createAdminClient();
+  const { data } = await supabase
+    .from("company_interest")
+    .select("user_id")
+    .eq("company_key", key)
+    .neq("user_id", joinerId)
+    .limit(500);
+  for (const row of data ?? []) {
+    await notify(
+      row.user_id as string,
+      "Someone joined from your list",
+      `A verified professional at ${companyName.trim()} just joined ProxNet. Take a look at referrals there.`,
+      "/referrals"
+    );
+  }
+}
 
 export type Result<T = {}> = ({ ok: true } & T) | { ok: false; status: number; error: string };
 
@@ -260,6 +282,7 @@ export async function confirmWorkEmailCode(
   // The company is locked once set. A renewed verification keeps the existing company.
   const { data: current } = await supabase.from("users").select("company").eq("id", userId).single();
   const hasCompany = !!current?.company?.trim();
+  const joinedCompany = byDomain?.name ?? (hasCompany ? current?.company?.trim() ?? null : null);
 
   const { error: userErr } = await supabase
     .from("users")
@@ -274,6 +297,7 @@ export async function confirmWorkEmailCode(
     // Unique index on verified work email: another account won the race.
     return { ok: false, status: 409, error: "This work email is already verified by another account." };
   }
+  if (joinedCompany) await notifyCompanyInterest(userId, joinedCompany);
 
   return {
     ok: true,
@@ -343,6 +367,7 @@ export async function setVerifiedCompany(userId: string, rawName: unknown): Prom
     .select("company")
     .maybeSingle();
   if (!updated) return { ok: false, status: 409, error: "Your company is already set and cannot be changed." };
+  await notifyCompanyInterest(userId, byDomain?.name ?? name);
 
   return { ok: true, company: byDomain?.name ?? name, domain };
 }

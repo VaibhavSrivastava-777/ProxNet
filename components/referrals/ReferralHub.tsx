@@ -1503,7 +1503,7 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
             type="button"
             onClick={() => {
               setBulkOpen(true);
-              setNote("");
+              setNote(offerPrefill(activeRole, giverCompany));
               setError(null);
             }}
             className="btn btn-primary btn-sm"
@@ -1554,7 +1554,7 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
               type="button"
               onClick={() => {
                 setOpenId(c.id);
-                setNote("");
+                setNote(offerPrefill(activeRole, giverCompany));
                 setError(null);
               }}
               className="btn btn-secondary btn-sm"
@@ -1596,7 +1596,7 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
             const id = viewing.id;
             setViewing(null);
             setOpenId(id);
-            setNote("");
+            setNote(offerPrefill(activeRole, giverCompany));
             setError(null);
           }}
         />
@@ -1631,6 +1631,7 @@ function CandidateSignalsRow({
     s.noticePeriod ? NOTICE_TEXT[s.noticePeriod] ?? null : null,
     s.replyTime,
     s.responseRate !== null ? `${Math.round(s.responseRate * 100)}% of requests answered` : null,
+    activeLabel(s.lastActiveAt),
   ].filter(Boolean);
   return (
     <div className="flex flex-col gap-1.5">
@@ -1647,6 +1648,23 @@ function CandidateSignalsRow({
       )}
     </div>
   );
+}
+
+/** Pre-written offer note the giver can edit before sending (section 6). */
+function offerPrefill(role: string | null, company: string | null): string {
+  const r = role?.trim() || "this role";
+  const c = company ? ` at ${company}` : "";
+  return `I think you'd be a strong fit for ${r}${c}. Happy to refer you if you're interested.`;
+}
+
+/** "Active today", "Active 3 days ago". Null when older than 30 days or unknown. */
+function activeLabel(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+  if (days < 0 || days > 30) return null;
+  if (days === 0) return "Active today";
+  if (days === 1) return "Active yesterday";
+  return `Active ${days} days ago`;
 }
 
 /** One muted line of person facts. Renders nothing when there are none. */
