@@ -5,7 +5,7 @@ export type StoryFrame = {
   headline: string;
   body: string;
   /** Key of the built-in placeholder illustration. */
-  art: "colleague" | "email" | "private" | "start";
+  art: "colleague" | "email" | "private" | "start" | "door" | "search" | "mask" | "join";
   /** Optional finished artwork (for example /stories/get-verified/1.png). Replaces the placeholder when set. */
   image?: string;
 };
@@ -53,6 +53,39 @@ export const STORIES: Story[] = [
         headline: "Start referring",
         body: "Offer a referral to a strong candidate, or accept requests. Referral bonuses are set by your company.",
         art: "start",
+      },
+    ],
+  },
+  {
+    slug: "why-proxnet",
+    title: "How to ProxNet: Why ProxNet",
+    description: "Get referred, or refer someone, without the awkward cold messages. Join ProxNet.",
+    shareText: "I use ProxNet to get and give job referrals. Take a look:",
+    cta: { label: "Join ProxNet", href: "/login" },
+    frames: [
+      {
+        chip: CHIP,
+        headline: "A referral can open the door",
+        body: "It puts your resume in front of the right person. Asking for one is the hard part.",
+        art: "door",
+      },
+      {
+        chip: CHIP,
+        headline: "Find people who work there",
+        body: "Pick a job, see verified professionals at that company, and ask in one tap.",
+        art: "search",
+      },
+      {
+        chip: CHIP,
+        headline: "Stay anonymous until they accept",
+        body: "Your name stays hidden until a professional accepts your request.",
+        art: "mask",
+      },
+      {
+        chip: CHIP,
+        headline: "Get referred. Or refer.",
+        body: "Join to find your next role, or help someone and earn the referral bonus your company offers.",
+        art: "join",
       },
     ],
   },
