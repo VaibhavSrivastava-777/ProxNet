@@ -67,9 +67,8 @@ export async function POST(request: Request) {
   const hours = insiders.map((m) => signals.get(m.id)?.medianResponseHours).filter((h): h is number => typeof h === "number").sort((a, b) => a - b);
   const median = hours.length ? hours[Math.floor(hours.length / 2)] : null;
 
-  const { data: companyRow } = await supabase.from("companies").select("logo_url, domain").eq("name_key", normalizeCompany(company)).maybeSingle();
-  const domain = companyRow?.domain?.trim().toLowerCase();
-  const logoUrl = companyRow?.logo_url || (domain ? `https://logos.hunter.io/${domain}` : null);
+  const { data: companyRow } = await supabase.from("companies").select("domain").eq("name_key", normalizeCompany(company)).maybeSingle();
+  const domain = companyRow?.domain?.trim().toLowerCase() || null;
 
   const { error: insertErr } = await supabase.from("job_analyses").insert({
     user_id: user.id,
@@ -93,7 +92,7 @@ export async function POST(request: Request) {
       fit: typeof analysis.fitScore === "number" ? Math.round(analysis.fitScore) : null,
       insiderCount: insiders.length,
       replyTime: replyTimeLabel(median),
-      logoUrl,
+      domain,
       joiningSoon,
       interested: false,
     },

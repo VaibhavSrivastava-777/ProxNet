@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { User } from "@/lib/types";
 import { WorkEmailVerification } from "@/components/verification/WorkEmailVerification";
+import { SeekerDetails } from "@/components/referrals/SeekerDetails";
 import { LocationAutocomplete } from "@/components/map/LocationAutocomplete";
 import { signOutAction } from "@/app/actions";
 import { cardSkills, cardSummary } from "@/lib/referrals-card";
@@ -16,10 +17,18 @@ type Notice = { kind: "ok" | "err"; text: string } | null;
  * Profile: a simple summary by default (photo, name, company, two stat cards).
  * "Edit" reveals the full editing tools: details, work verification and locations.
  */
-export function ProfileView({ initialUser }: { initialUser: User }) {
+export function ProfileView({
+  initialUser,
+  startEditing = false,
+  focus,
+}: {
+  initialUser: User;
+  startEditing?: boolean;
+  focus?: string;
+}) {
   const router = useRouter();
   const [user, setUser] = useState<User>(initialUser);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(startEditing);
   const [fullName, setFullName] = useState(initialUser.full_name ?? "");
   const [jobTitle, setJobTitle] = useState(initialUser.job_title ?? "");
   const [notice, setNotice] = useState<Notice>(null);
@@ -37,6 +46,12 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
   const openToReferrals = user.open_to_referrals === true;
   // Matching needs text: a resume or an About section (PRD v2, option 1).
   const canOpenToReferrals = !!user.resume_url || !!user.resume_text?.trim() || !!user.about?.trim();
+
+  useEffect(() => {
+    if (!startEditing || !focus) return;
+    const t = setTimeout(() => document.getElementById(focus)?.scrollIntoView({ behavior: "smooth", block: "start" }), 300);
+    return () => clearTimeout(t);
+  }, [startEditing, focus]);
 
   useEffect(() => {
     fetch("/api/profile/stats", { cache: "no-store" })
@@ -430,6 +445,9 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
               }))
             }
           />
+
+          {/* Referral details: target roles, notice period, where you are right now */}
+          <SeekerDetails showVerification={false} />
 
           {/* Locations (optional) */}
           <section className="card flex flex-col gap-4 p-5">

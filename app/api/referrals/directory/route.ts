@@ -22,7 +22,7 @@ export async function GET() {
     name: c.name,
     count: c.count,
     verifiedCount: c.verifiedCount,
-    logoUrl: c.logoUrl,
+    domain: c.domain,
   }));
 
   const supabase = createAdminClient();

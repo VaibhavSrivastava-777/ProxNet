@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { CompanyLogo } from "@/components/referrals/CompanyLogo";
 import { RequestSheet } from "@/components/referrals/RequestSheet";
 
 type Match = {
@@ -15,7 +14,7 @@ type Match = {
   fit: number | null;
   insiderCount: number;
   replyTime: string | null;
-  logoUrl: string | null;
+  domain: string | null;
   joiningSoon: number;
   interested: boolean;
 };
@@ -183,7 +182,6 @@ export function MatchesFeed({ onSent }: { onSent: (text: string) => void }) {
         return (
           <article key={`${key}|${i}`} className="card flex flex-col gap-2 p-4">
             <div className="flex items-start gap-3">
-              <CompanyLogo name={m.company} logoUrl={m.logoUrl} size="sm" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="m-0 text-sm font-semibold break-words">{m.title}</h3>
@@ -194,6 +192,7 @@ export function MatchesFeed({ onSent }: { onSent: (text: string) => void }) {
                 <p className="m-0 text-xs text-[var(--color-text-secondary)]">
                   {[m.company, m.location, postedLabel(m.postedAt)].filter(Boolean).join(" · ")}
                 </p>
+                {m.domain && <p className="m-0 text-xs text-[var(--color-text-tertiary)]">{m.domain}</p>}
               </div>
             </div>
             <p className="m-0 text-sm text-[var(--color-text-secondary)]">

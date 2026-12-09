@@ -27,7 +27,7 @@ const NOTICE_LABEL: Record<string, string> = {
  * Optional details for seekers (UX review section 5 and section 11): where you are right now,
  * target roles, notice period, and the opt-in "Actively looking" tag.
  */
-export function SeekerDetails() {
+export function SeekerDetails({ showVerification = true }: { showVerification?: boolean }) {
   const [prefs, setPrefs] = useState<Prefs | null>(null);
   const [status, setStatus] = useState<"employed" | "between_jobs" | null>(null);
   const [lastEmployer, setLastEmployer] = useState("");
@@ -127,7 +127,7 @@ export function SeekerDetails() {
   const labelClass = "text-sm font-semibold";
 
   return (
-    <section className="card flex flex-col gap-4 p-4" aria-label="Your referral details">
+    <section id="referral-details" className="card flex flex-col gap-4 p-4 scroll-mt-20" aria-label="Your referral details">
       <div>
         <h2 className="text-h3 m-0">Your referral details</h2>
         <p className="text-caption m-0 mt-1">Optional. These help professionals decide who to refer.</p>
@@ -145,7 +145,7 @@ export function SeekerDetails() {
 
       {status === "employed" && (
         <>
-          <WorkEmailVerification variant="card" />
+          {showVerification && <WorkEmailVerification variant="card" />}
           <label className="flex flex-col gap-1">
             <span className={labelClass}>Started your current role</span>
             <input type="date" className={fieldClass} value={startedOn} onChange={(e) => setStartedOn(e.target.value)} />

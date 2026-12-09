@@ -1,8 +1,8 @@
 "use client";
 
-import { CompanyLogo } from "@/components/referrals/CompanyLogo";
+import { PersonCard } from "@/components/referrals/PersonCard";
+import { ReferralDetailsPrompt } from "@/components/referrals/ReferralDetailsPrompt";
 import { MatchesFeed } from "@/components/referrals/MatchesFeed";
-import { SeekerDetails } from "@/components/referrals/SeekerDetails";
 import { PostAcceptChecklist } from "@/components/referrals/PostAcceptChecklist";
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 
@@ -15,7 +15,7 @@ import { ReferralSearch } from "@/components/referrals/ReferralSearch";
 
 const MAX_ROLE_TEXT = 4000;
 
-type Company = { key: string; name: string; count: number; verifiedCount: number; logoUrl: string | null };
+type Company = { key: string; name: string; count: number; verifiedCount: number; domain: string | null };
 type Giver = {
   id: string;
   name: string;
@@ -208,13 +208,7 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
         </div>
       </header>
 
-      {hub && !hub.verified && (
-        <p className="m-0 rounded-lg bg-[var(--color-accent-subtle)] px-4 py-2 text-sm">
-          Verify your work email to give referrals. You can still request them.
-        </p>
-      )}
-
-      <WorkEmailVerification />
+      {tab === "candidates" && hub && !hub.verified && <WorkEmailVerification />}
 
       {!hasResume && <ResumeBanner />}
 
@@ -272,7 +266,7 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
         />
       )}
 
-      {tab === "find" && <SeekerDetails />}
+      {tab === "find" && <ReferralDetailsPrompt />}
 
       {tab === "find" && <h2 className="text-h3 m-0 mt-2">Browse by company</h2>}
 
@@ -300,6 +294,13 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
       {tab === "candidates" && (
         <>
           {hub?.verified && <PipelineHeader requests={hub.asGiver} />}
+          <CandidateFinder
+          verified={!!hub?.verified}
+          onOffered={(text) => {
+            setNotice({ kind: "ok", text });
+            loadHub();
+          }}
+        />
           <ProfessionalSearch
             verified={!!hub?.verified}
             onOffered={(text) => {
@@ -307,13 +308,6 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
               loadHub();
             }}
           />
-        <CandidateFinder
-          verified={!!hub?.verified}
-          onOffered={(text) => {
-            setNotice({ kind: "ok", text });
-            loadHub();
-          }}
-        />
         </>
       )}
 
@@ -617,16 +611,6 @@ function Skeleton({ className }: { className: string }) {
   return <div aria-hidden="true" className={`animate-pulse rounded-[var(--radius-lg)] bg-[var(--color-surface-hover)] ${className}`} />;
 }
 
-function SkeletonGrid() {
-  return (
-    <div role="status" aria-label="Loading companies" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
-      {Array.from({ length: 6 }).map((_, i) => (
-        <Skeleton key={i} className="h-24" />
-      ))}
-    </div>
-  );
-}
-
 function SkeletonList() {
   return (
     <div role="status" aria-label="Loading professionals" className="flex flex-col gap-2">
@@ -772,7 +756,7 @@ function CompanyBrowse({
   }, [selected]);
 
   if (!selected) {
-    if (companies === null) return <SkeletonGrid />;
+    if (companies === null) return <SkeletonList />;
     const visible = verifiedOnly ? companies.filter((c) => c.verifiedCount > 0) : companies;
     if (visible.length === 0) {
       return (
@@ -782,7 +766,7 @@ function CompanyBrowse({
       );
     }
     return (
-      <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 list-none p-0 m-0">
+      <ul className="m-0 flex list-none flex-col divide-y divide-[var(--color-border-light)] overflow-hidden rounded-[var(--radius-lg)] bg-[var(--color-surface)] p-0 shadow-[var(--shadow-card)]">
         {visible.map((c) => {
           const shown = verifiedOnly ? c.verifiedCount : c.count;
           return (
@@ -790,12 +774,16 @@ function CompanyBrowse({
               <button
                 type="button"
                 onClick={() => setSelected(c)}
-                className="card flex w-full flex-col items-center gap-1.5 p-3 text-center cursor-pointer active:scale-[0.98] transition-transform sm:gap-2 sm:p-4"
+                className="flex w-full cursor-pointer items-center justify-between gap-3 border-none bg-transparent px-4 py-3 text-left"
               >
-                <CompanyLogo name={c.name} logoUrl={c.logoUrl} />
-                <span className="text-sm font-semibold break-words w-full">{c.name}</span>
-                <span className="text-xs text-[var(--color-text-secondary)]">
-                  {shown} {verifiedOnly ? "verified" : shown === 1 ? "professional" : "professionals"}
+                <span className="min-w-0">
+                  <span className="block break-words font-semibold">{c.name}</span>
+                  {c.domain && <span className="block text-xs text-[var(--color-text-tertiary)]">{c.domain}</span>}
+                </span>
+                <span className="flex shrink-0 items-center gap-2 text-sm text-[var(--color-text-secondary)]">
+                  {c.verifiedCount > 0 && <span className="badge badge-success">{c.verifiedCount} verified</span>}
+                  {!verifiedOnly && shown > c.verifiedCount && <span>{shown} total</span>}
+                  <span aria-hidden="true">›</span>
                 </span>
               </button>
             </li>
@@ -818,9 +806,9 @@ function CompanyBrowse({
         ← All companies
       </button>
 
-      <div className="flex items-center gap-3">
-        <CompanyLogo name={selected.name} logoUrl={selected.logoUrl} />
+      <div>
         <h2 className="text-h3 m-0">{selected.name}</h2>
+        {selected.domain && <p className="m-0 text-sm text-[var(--color-text-tertiary)]">{selected.domain}</p>}
       </div>
 
       {givers === null && <SkeletonList />}
@@ -831,42 +819,28 @@ function CompanyBrowse({
         <p className="text-sm text-[var(--color-text-secondary)]">No verified professionals at {selected.name} yet.</p>
       )}
 
-      <ul className="flex flex-col list-none p-0 m-0 overflow-hidden rounded-[var(--radius-lg)] bg-[var(--color-surface)] shadow-[var(--shadow-card)] divide-y divide-[var(--color-border-light)]">
+      <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {visibleGivers.map((g) => {
           const cannotAfford = creditsOn && balance < 1;
           return (
-            <li key={g.id} className="flex items-center justify-between gap-3 px-4 py-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <Avatar name={g.name} photo={g.photo} />
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <span className="font-semibold break-words">{g.name}</span>
-                    <VerificationBadge verified={g.verified} />
-                  </div>
-                  <div className="text-sm break-words">{g.title || "Professional"}</div>
-                  <PersonFacts
-                    facts={[
-                      g.tenure ? `${g.tenure} in role` : null,
-                      g.replyTime,
-                      g.responseRate !== null && g.responseRate !== undefined ? `${Math.round(g.responseRate * 100)}% answered` : null,
-                    ]}
-                  />
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={!canRequest || cannotAfford || busyId === g.id}
-                onClick={() => onRequest(g.id)}
-                className="btn btn-primary btn-sm shrink-0"
-              >
-                {busyId === g.id
-                  ? "Sending…"
-                  : !canRequest
-                    ? "Verify to request"
-                    : cannotAfford
-                        ? "Need 1 credit"
-                        : "Request referral"}
-              </button>
+            <li key={g.id}>
+              <PersonCard
+                name={g.name}
+                title={g.title}
+                domain={selected.domain}
+                photo={g.photo}
+                verified={g.verified}
+                facts={[
+                  g.tenure ? `${g.tenure} in role` : null,
+                  g.replyTime,
+                  g.responseRate !== null && g.responseRate !== undefined ? `${Math.round(g.responseRate * 100)}% answered` : null,
+                ]}
+                actionDisabled={!canRequest || cannotAfford || busyId === g.id}
+                actionLabel={
+                  busyId === g.id ? "Sending…" : !canRequest ? "Verify to request" : cannotAfford ? "Need 1 credit" : "Request referral"
+                }
+                onAction={() => onRequest(g.id)}
+              />
             </li>
           );
         })}
@@ -1000,27 +974,6 @@ function RequestList({
         );
       })}
     </ul>
-  );
-}
-
-function Avatar({ name, photo }: { name: string; photo: string | null }) {
-  const [failed, setFailed] = useState(false);
-  if (photo && !failed) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return (
-      <img
-        src={photo}
-        alt=""
-        referrerPolicy="no-referrer"
-        onError={() => setFailed(true)}
-        className="h-10 w-10 shrink-0 rounded-full object-cover"
-      />
-    );
-  }
-  return (
-    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary-subtle)] font-bold text-[var(--color-primary)]">
-      {name.charAt(0).toUpperCase()}
-    </span>
   );
 }
 
@@ -1159,7 +1112,9 @@ function ProfessionalSearch({ verified, onOffered }: { verified: boolean; onOffe
   if (!verified) return null;
 
   return (
-    <div className="flex flex-col gap-3">
+    <details className="group">
+      <summary className="cursor-pointer text-sm font-semibold text-[var(--color-primary)]">Search by skill or keyword</summary>
+    <div className="mt-3 flex flex-col gap-3">
       <input
         type="search"
         value={query}
@@ -1195,21 +1150,25 @@ function ProfessionalSearch({ verified, onOffered }: { verified: boolean; onOffe
             ]}
           />
           {c.summary && <p className="m-0 line-clamp-3 text-sm text-[var(--color-text-secondary)]">{c.summary}</p>}
-          <div className="flex justify-end gap-2 pt-1">
-            <button type="button" onClick={() => setViewing(c)} className="btn btn-secondary btn-sm">View profile</button>
-            <button
-              type="button"
-              onClick={() => {
-                setOffering(c.id);
-                setOfferRole("");
-                setOfferNote("");
-                setOfferError(null);
-              }}
-              className="btn btn-secondary btn-sm"
-            >
-              Offer referral
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setOffering(c.id);
+              setOfferRole("");
+              setOfferNote("");
+              setOfferError(null);
+            }}
+            className="btn btn-primary w-full"
+          >
+            Offer referral
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewing(c)}
+            className="cursor-pointer self-center border-none bg-transparent p-0 text-sm font-semibold text-[var(--color-primary)]"
+          >
+            View profile
+          </button>
         </div>
       ))}
       {offering && (
@@ -1240,6 +1199,7 @@ function ProfessionalSearch({ verified, onOffered }: { verified: boolean; onOffe
         />
       )}
     </div>
+    </details>
   );
 }
 
@@ -1452,32 +1412,18 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
           </div>
         )}
 
-        <div className="flex justify-end">
-          <button type="submit" disabled={loading} className="btn btn-primary btn-sm">
+        {(pasting || !hasRoles) && (
+          <button type="submit" disabled={loading} className="btn btn-primary w-full">
             {loading ? "Finding…" : "Find candidates"}
           </button>
-        </div>
+        )}
       </form>
 
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
       {candidates === null && !loading && (
         <p className="text-sm text-[var(--color-text-tertiary)]">
-          Choose a role to see candidates who are open to referrals. Names and photos stay hidden until they choose to share.
-        </p>
-      )}
-
-      {candidates !== null && (
-        <p className="text-xs text-[var(--color-text-tertiary)]">
-          {usedDescription ? "Matched using the job description" : "Matched using the title only"}
-          {jobUrl && (
-            <>
-              {" · "}
-              <a href={jobUrl} target="_blank" rel="noreferrer" className="text-[var(--color-primary)] underline">
-                View job
-              </a>
-            </>
-          )}
+          Pick a role to see candidates open to referrals. Names stay hidden until they share.
         </p>
       )}
 
@@ -1491,14 +1437,21 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
         </div>
       )}
 
-      {candidates !== null && candidates.length > 0 && ranking.available && ranking.minFit && (
-        <p className="text-xs text-[var(--color-text-tertiary)]">
-          Ranked by fit to {activeRole}. Candidates below {ranking.minFit}% are hidden.
-        </p>
-      )}
-
       {candidates && candidates.length > 0 && (
-        <div className="flex justify-end">
+        <div className="flex items-center justify-between gap-3">
+          <p className="m-0 min-w-0 text-xs text-[var(--color-text-tertiary)]">
+            {candidates.length} {candidates.length === 1 ? "candidate" : "candidates"}
+            {ranking.available && ranking.minFit ? ` · fit ${ranking.minFit}%+` : ""}
+            {usedDescription ? "" : " · title match"}
+            {jobUrl && (
+              <>
+                {" · "}
+                <a href={jobUrl} target="_blank" rel="noreferrer" className="text-[var(--color-primary)] underline">
+                  View job
+                </a>
+              </>
+            )}
+          </p>
           <button
             type="button"
             onClick={() => {
@@ -1506,7 +1459,7 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
               setNote(offerPrefill(activeRole, giverCompany));
               setError(null);
             }}
-            className="btn btn-primary btn-sm"
+            className="btn btn-secondary btn-sm shrink-0"
           >
             Offer top {Math.min(5, candidates.length)}
           </button>
@@ -1537,7 +1490,6 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
           />
           {c.skills.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-[var(--color-text-tertiary)]">Top skills:</span>
               {c.skills.map((s) => (
                 <span key={s} className="badge badge-neutral">
                   {s}
@@ -1546,22 +1498,24 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
             </div>
           )}
 
-          <div className="flex justify-end gap-2 pt-1">
-            <button type="button" onClick={() => setViewing(c)} className="btn btn-secondary btn-sm">
-              View profile
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setOpenId(c.id);
-                setNote(offerPrefill(activeRole, giverCompany));
-                setError(null);
-              }}
-              className="btn btn-secondary btn-sm"
-            >
-              Offer referral
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setOpenId(c.id);
+              setNote(offerPrefill(activeRole, giverCompany));
+              setError(null);
+            }}
+            className="btn btn-primary w-full"
+          >
+            Offer referral
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewing(c)}
+            className="cursor-pointer self-center border-none bg-transparent p-0 text-sm font-semibold text-[var(--color-primary)]"
+          >
+            View profile
+          </button>
         </div>
       ))}
       {bulkOpen && candidates && (
