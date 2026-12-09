@@ -1,7 +1,7 @@
 "use client";
 
-import { PersonCard } from "@/components/referrals/PersonCard";
 import { ReferralDetailsPrompt } from "@/components/referrals/ReferralDetailsPrompt";
+import { ProfessionalCard } from "@/components/referrals/ProfessionalCard";
 import { GiverQueue } from "@/components/referrals/GiverQueue";
 import { CompanyTile } from "@/components/referrals/ui";
 import { MatchesFeed } from "@/components/referrals/MatchesFeed";
@@ -28,6 +28,8 @@ type Giver = {
   tenure?: string | null;
   replyTime?: string | null;
   responseRate?: number | null;
+  summary?: string | null;
+  skills?: string[];
 };
 type PersonResult = {
   id: string;
@@ -113,7 +115,7 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
   // Set when the user clears a company that came in via the analyzer link (?company=).
   const [dismissedCompany, setDismissedCompany] = useState<string | null>(null);
   // Find a referral lists verified professionals only (unverified people are counted, not offered).
-  const verifiedOnly = false;
+  const [verifiedOnly, setVerifiedOnly] = useState(true);
   // Withdraw confirmation is a sheet, not a browser dialog.
   const [withdrawId, setWithdrawId] = useState<string | null>(null);
 
@@ -302,6 +304,12 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
           selected={activeCompany}
           onSelect={handleSelectCompany}
           verifiedOnly={verifiedOnly}
+          onVerifiedOnlyChange={setVerifiedOnly}
+          canOffer={!!hub?.verified}
+          onNotice={(text) => {
+            setNotice({ kind: "ok", text });
+            loadHub();
+          }}
           onRequest={(giverId) =>
             act(
               giverId,
@@ -562,7 +570,7 @@ function SkeletonList() {
 type FindProps = React.ComponentProps<typeof CompanyBrowse>;
 
 /** Search bar (companies and designations) above the company browser. */
-function FindReferral(props: FindProps & { verifiedOnly: boolean }) {
+function FindReferral(props: FindProps) {
   const [query, setQuery] = useState("");
   const searching = query.trim().length >= 2;
   return (
@@ -585,6 +593,18 @@ function FindReferral(props: FindProps & { verifiedOnly: boolean }) {
           />
         </div>
       </div>
+      {!searching && !props.selected && (
+        <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3 rounded-2xl bg-[var(--color-surface-hover)] px-4 py-2">
+          <span className="text-sm font-semibold">Verified professionals only</span>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={props.verifiedOnly}
+            onChange={(e) => props.onVerifiedOnlyChange(e.target.checked)}
+            className="h-5 w-5 accent-[var(--color-primary)]"
+          />
+        </label>
+      )}
       {!searching && <CompanyBrowse {...props} />}
     </div>
   );
@@ -600,6 +620,8 @@ function CompanyBrowse({
   onSelect,
   onRequest,
   verifiedOnly,
+  canOffer,
+  onNotice,
 }: {
   balance: number;
   creditsOn: boolean;
@@ -610,8 +632,36 @@ function CompanyBrowse({
   onSelect: (company: Company | null) => void;
   onRequest: (giverId: string) => Promise<unknown>;
   verifiedOnly: boolean;
+  onVerifiedOnlyChange: (v: boolean) => void;
+  canOffer: boolean;
+  onNotice: (text: string) => void;
 }) {
   const setSelected = onSelect;
+  const [offerFor, setOfferFor] = useState<Giver | null>(null);
+  const [offerRole, setOfferRole] = useState("");
+  const [offerNote, setOfferNote] = useState("");
+  const [offerSending, setOfferSending] = useState(false);
+  const [offerError, setOfferError] = useState<string | null>(null);
+  const sendOffer = async () => {
+    if (!offerFor) return;
+    setOfferSending(true);
+    setOfferError(null);
+    try {
+      const res = await fetch("/api/referrals/offers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ candidateId: offerFor.id, roleTitle: offerRole.trim(), note: offerNote }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Could not send the offer.");
+      setOfferFor(null);
+      onNotice("Offer sent. They can accept or decline.");
+    } catch (err: unknown) {
+      setOfferError((err instanceof Error && err.message) || "Could not send the offer.");
+    } finally {
+      setOfferSending(false);
+    }
+  };
   const [givers, setGivers] = useState<Giver[] | null>(null);
   const [joiningSoon, setJoiningSoon] = useState(0);
   const visibleGivers = (givers ?? []).filter((g) => !verifiedOnly || g.verified);
@@ -619,14 +669,14 @@ function CompanyBrowse({
   useEffect(() => {
     if (!selected) return;
     setGivers(null);
-    fetch(`/api/referrals/givers?company=${encodeURIComponent(selected.name)}`, { cache: "no-store" })
+    fetch(`/api/referrals/givers?company=${encodeURIComponent(selected.name)}${verifiedOnly ? "" : "&all=1"}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => {
         setGivers(j.givers ?? []);
         setJoiningSoon(j.unverifiedCount ?? 0);
       })
       .catch(() => setGivers([]));
-  }, [selected]);
+  }, [selected, verifiedOnly]);
 
   if (!selected) {
     if (companies === null) return <SkeletonList />;
@@ -639,23 +689,34 @@ function CompanyBrowse({
       );
     }
     return (
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
-        {visible.map((c) => (
+      <ul className="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2">
+        {[...visible].sort((x, y) => y.verifiedCount - x.verifiedCount || y.count - x.count).map((c) => (
           <li key={c.key}>
             <button
               type="button"
               onClick={() => setSelected(c)}
-              className="card flex min-h-[64px] w-full cursor-pointer items-center gap-3 p-3 text-left"
+              className="card flex w-full cursor-pointer flex-col gap-3 p-4 text-left"
             >
-              <CompanyTile name={c.name} />
-              <span className="min-w-0 flex-1">
-                <span className="block break-words text-base font-semibold">{c.name}</span>
-                <span className="block text-sm text-[var(--color-text-secondary)]">
+              <span className="flex items-center gap-3">
+                <CompanyTile name={c.name} size={48} />
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words text-base font-semibold">{c.name}</span>
+                  {c.domain && <span className="block text-xs text-[var(--color-text-tertiary)]">{c.domain}</span>}
+                </span>
+                <span aria-hidden="true" className="text-xl text-[var(--color-text-tertiary)]">›</span>
+              </span>
+              <span className="flex flex-wrap gap-2 text-xs font-medium">
+                {c.verifiedCount > 0 ? (
+                  <span className="rounded-full bg-[var(--color-success-bg)] px-2.5 py-1 text-[var(--color-success)]">
+                    {c.verifiedCount} verified
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-[var(--color-surface-hover)] px-2.5 py-1 text-[var(--color-text-secondary)]">None verified yet</span>
+                )}
+                <span className="rounded-full bg-[var(--color-surface-hover)] px-2.5 py-1 text-[var(--color-text-secondary)]">
                   {c.count} {c.count === 1 ? "professional" : "professionals"}
-                  {c.verifiedCount > 0 ? ` · ${c.verifiedCount} verified` : ""}
                 </span>
               </span>
-              <span aria-hidden="true" className="text-[var(--color-text-tertiary)]">›</span>
             </button>
           </li>
         ))}
@@ -694,27 +755,39 @@ function CompanyBrowse({
           const cannotAfford = creditsOn && balance < 1;
           return (
             <li key={g.id}>
-              <PersonCard
-                name={g.name}
-                title={g.title}
-                domain={selected.domain}
-                photo={g.photo}
-                verified={g.verified}
-                facts={[
-                  g.tenure ? `${g.tenure} in role` : null,
-                  g.replyTime,
-                  g.responseRate !== null && g.responseRate !== undefined ? `${Math.round(g.responseRate * 100)}% answered` : null,
-                ]}
-                actionDisabled={!g.verified || !canRequest || cannotAfford || busyId === g.id}
-                actionLabel={
+              <ProfessionalCard
+                p={g}
+                company={selected.name}
+                requestDisabled={!g.verified || !canRequest || cannotAfford || busyId === g.id}
+                requestLabel={
                   busyId === g.id ? "Sending…" : !g.verified ? "Not verified yet" : !canRequest ? "Verify to request" : cannotAfford ? "Need 1 credit" : "Request referral"
                 }
-                onAction={() => onRequest(g.id)}
+                onRequest={() => onRequest(g.id)}
+                offerDisabled={!canOffer}
+                onOffer={() => {
+                  setOfferFor(g);
+                  setOfferRole("");
+                  setOfferNote("");
+                  setOfferError(null);
+                }}
               />
             </li>
           );
         })}
       </ul>
+      {offerFor && (
+        <OfferSheet
+          title="Offer referral"
+          subtitle={`${offerFor.name} · ${selected.name}`}
+          roleInput={{ value: offerRole, onChange: setOfferRole, placeholder: "Role you are hiring for" }}
+          note={offerNote}
+          onNoteChange={setOfferNote}
+          error={offerError}
+          sending={offerSending}
+          onCancel={() => setOfferFor(null)}
+          onSend={sendOffer}
+        />
+      )}
       {givers !== null && joiningSoon > 0 && (
         <p className="m-0 text-xs text-[var(--color-text-tertiary)]">
           {joiningSoon} more {joiningSoon === 1 ? "person" : "people"} from {selected.name} {joiningSoon === 1 ? "is" : "are"} joining soon.

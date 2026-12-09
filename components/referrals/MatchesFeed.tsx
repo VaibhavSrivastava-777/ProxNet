@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { RequestSheet } from "@/components/referrals/RequestSheet";
-import { Avatar, Chip, CompanyTile, FooterChip, PillButton, Tick } from "@/components/referrals/ui";
+import { NotesBlock, useFitNotes } from "@/components/referrals/FitNotes";
+import { Avatar, CompanyTile, PillButton, Tick } from "@/components/referrals/ui";
 
 type Person = { id: string; name: string; title: string | null; verified: boolean };
 type Match = {
@@ -22,7 +23,8 @@ type Match = {
   interested: boolean;
 };
 type InProgress = { company: string; status: string; requestId: string };
-type Feed = { hasResume: boolean; rankingAvailable: boolean; matches: Match[]; inProgress: InProgress[] };
+type Feed = { hasResume: boolean; rankingAvailable: boolean; matches: Match[]; inProgress: InProgress[]; hasMore?: boolean };
+const PAGE = 8;
 
 function postedLabel(iso: string | null): string | null {
   if (!iso) return null;
@@ -39,11 +41,11 @@ const matchKey = (m: Match) => `${m.company.toLowerCase()}|${m.title.toLowerCase
  */
 export function MatchesFeed({ onSent, onOpenActivity }: { onSent: (text: string) => void; onOpenActivity?: () => void }) {
   const [feed, setFeed] = useState<Feed | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [failed, setFailed] = useState(false);
   const [asking, setAsking] = useState<Match | null>(null);
   const [added, setAdded] = useState<Match[]>([]);
   const [notified, setNotified] = useState<Set<string>>(new Set());
-  const [filter, setFilter] = useState<"all" | "verified">("all");
   const [showAdd, setShowAdd] = useState(false);
   const [jobUrl, setJobUrl] = useState("");
   const [jobText, setJobText] = useState("");
@@ -53,7 +55,7 @@ export function MatchesFeed({ onSent, onOpenActivity }: { onSent: (text: string)
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/referrals/matches", { cache: "no-store" })
+    fetch(`/api/referrals/matches?limit=${PAGE}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((j: Feed) => {
         if (!cancelled) setFeed(j);
@@ -65,6 +67,20 @@ export function MatchesFeed({ onSent, onOpenActivity }: { onSent: (text: string)
       cancelled = true;
     };
   }, []);
+
+  const loadMore = async () => {
+    if (!feed) return;
+    setLoadingMore(true);
+    try {
+      const res = await fetch(`/api/referrals/matches?limit=${PAGE}&offset=${feed.matches.length}`, { cache: "no-store" });
+      if (res.ok) {
+        const j: Feed = await res.json();
+        setFeed({ ...feed, matches: [...feed.matches, ...j.matches], hasMore: j.hasMore });
+      }
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const addJob = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,13 +125,12 @@ export function MatchesFeed({ onSent, onOpenActivity }: { onSent: (text: string)
   }
 
   const all = [...added, ...feed.matches];
-  const cards = filter === "verified" ? all.filter((m) => m.insiderCount > 0) : all;
+  const cards = all;
 
   return (
     <section className="flex flex-col gap-4" aria-label="Jobs">
       <div className="flex items-center gap-2 overflow-x-auto">
-        <Chip active={filter === "all"} onClick={() => setFilter("all")}>All jobs</Chip>
-        <Chip active={filter === "verified"} onClick={() => setFilter("verified")}>Can refer me now</Chip>
+        <p className="m-0 text-sm text-[var(--color-text-secondary)]">At companies with a verified professional</p>
         <button
           type="button"
           onClick={() => setShowAdd((v) => !v)}
@@ -175,79 +190,21 @@ export function MatchesFeed({ onSent, onOpenActivity }: { onSent: (text: string)
         </div>
       )}
 
-      {cards.map((m, i) => {
-        const key = matchKey(m);
-        const interested = m.interested || notified.has(key);
-        const people = m.people ?? [];
-        const verified = people.filter((p) => p.verified);
-        const lead = verified[0] ?? people[0];
-        const when = postedLabel(m.postedAt);
-        return (
-          <article key={`${key}|${i}`} className="card flex flex-col gap-3 p-4">
-            <div className="flex items-start gap-3">
-              <CompanyTile name={m.company} />
-              <div className="min-w-0 flex-1">
-                <h3 className="m-0 text-base font-semibold break-words">{m.title}</h3>
-                <p className="m-0 text-sm text-[var(--color-text-secondary)] break-words">
-                  {[m.company, m.location, when].filter(Boolean).join(" · ")}
-                </p>
-              </div>
-              {m.fit !== null && (
-                <span className="shrink-0 rounded-full bg-[var(--color-success-bg)] px-2.5 py-1 text-xs font-bold text-[var(--color-success)]" title="Estimated fit to your resume">
-                  {m.fit}%
-                </span>
-              )}
-            </div>
+      {cards.map((m, i) => (
+        <JobCard
+          key={`${matchKey(m)}|${i}`}
+          m={m}
+          interested={m.interested || notified.has(matchKey(m))}
+          onAsk={() => setAsking(m)}
+          onNotify={() => notifyMe(m)}
+        />
+      ))}
 
-            {lead ? (
-              <div className="flex items-center gap-3">
-                <div className="flex -space-x-2">
-                  {people.slice(0, 3).map((p) => (
-                    <span key={p.id} className="rounded-full ring-2 ring-[var(--color-surface)]">
-                      <Avatar name={p.name} size={36} />
-                    </span>
-                  ))}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="m-0 flex items-center gap-1 text-sm font-semibold">
-                    <span className="truncate">{lead.name}</span>
-                    {lead.verified && <Tick />}
-                    {m.insiderCount + m.joiningSoon > 1 && (
-                      <span className="shrink-0 font-normal text-[var(--color-text-secondary)]">+{m.insiderCount + m.joiningSoon - 1}</span>
-                    )}
-                  </p>
-                  <p className="m-0 truncate text-xs text-[var(--color-text-secondary)]">{lead.title ?? `Works at ${m.company}`}</p>
-                </div>
-              </div>
-            ) : (
-              <p className="m-0 text-sm text-[var(--color-text-secondary)]">No one from {m.company} is on ProxNet yet.</p>
-            )}
-
-            <FooterChip tone={m.insiderCount > 0 ? "good" : "muted"}>
-              {m.insiderCount > 0
-                ? `${m.insiderCount} verified can refer you${m.replyTime ? ` · ${m.replyTime}` : ""}`
-                : m.joiningSoon > 0
-                  ? `${m.joiningSoon} not verified yet, they can't refer you until they do`
-                  : "We can tell you when someone joins"}
-            </FooterChip>
-
-            <div className="flex items-center gap-2">
-              {m.insiderCount > 0 ? (
-                <PillButton onClick={() => setAsking(m)} className="flex-1">Ask for a referral</PillButton>
-              ) : interested ? (
-                <span className="flex-1 text-center text-sm text-[var(--color-text-secondary)]">We&apos;ll tell you when someone verifies.</span>
-              ) : (
-                <PillButton variant="outline" onClick={() => notifyMe(m)} className="flex-1">Notify me</PillButton>
-              )}
-              {m.url && (
-                <a href={m.url} target="_blank" rel="noreferrer" className="inline-flex min-h-[44px] items-center px-2 text-sm font-semibold text-[var(--color-primary)] no-underline">
-                  Job
-                </a>
-              )}
-            </div>
-          </article>
-        );
-      })}
+      {feed.hasMore && (
+        <PillButton variant="outline" disabled={loadingMore} onClick={loadMore} className="self-center">
+          {loadingMore ? "Loading…" : "Show more jobs"}
+        </PillButton>
+      )}
 
       <Link href="/analyze" className="self-center py-2 text-sm font-semibold text-[var(--color-primary)] no-underline">
         Check how well you fit a job
@@ -265,5 +222,69 @@ export function MatchesFeed({ onSent, onOpenActivity }: { onSent: (text: string)
         />
       )}
     </section>
+  );
+}
+
+function JobCard({ m, interested, onAsk, onNotify }: { m: Match; interested: boolean; onAsk: () => void; onNotify: () => void }) {
+  const notes = useFitNotes(m.jobId)["self"];
+  const people = (m.people ?? []).filter((p) => p.verified);
+  const lead = people[0];
+  const when = postedLabel(m.postedAt);
+  return (
+    <article className="card flex flex-col gap-3 p-4">
+      <div className="flex items-start gap-3">
+        <CompanyTile name={m.company} />
+        <div className="min-w-0 flex-1">
+          <h3 className="m-0 text-base font-semibold break-words">{m.title}</h3>
+          <p className="m-0 text-sm text-[var(--color-text-secondary)] break-words">
+            {[m.company, m.location, when].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+        {m.fit !== null && (
+          <span className="shrink-0 rounded-full bg-[var(--color-success-bg)] px-2.5 py-1 text-xs font-bold text-[var(--color-success)]" title="Estimated fit to your resume">
+            {m.fit}%
+          </span>
+        )}
+      </div>
+
+      {m.jobId && <NotesBlock notes={notes} />}
+
+      {lead && (
+        <div className="flex items-center gap-3 border-t border-[var(--color-border-light)] pt-3">
+          <div className="flex -space-x-2">
+            {people.slice(0, 3).map((p) => (
+              <span key={p.id} className="rounded-full ring-2 ring-[var(--color-surface)]">
+                <Avatar name={p.name} size={36} />
+              </span>
+            ))}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="m-0 flex items-center gap-1 text-sm font-semibold">
+              <span className="truncate">{lead.name}</span>
+              <Tick />
+              {m.insiderCount > 1 && <span className="shrink-0 font-normal text-[var(--color-text-secondary)]">+{m.insiderCount - 1}</span>}
+            </p>
+            <p className="m-0 truncate text-xs text-[var(--color-text-secondary)]">
+              {[lead.title, m.replyTime].filter(Boolean).join(" · ") || `Works at ${m.company}`}
+            </p>
+          </div>
+        </div>
+      )}
+
+      <div className="flex items-center gap-2">
+        {m.insiderCount > 0 ? (
+          <PillButton onClick={onAsk} className="flex-1">Ask for a referral</PillButton>
+        ) : interested ? (
+          <span className="flex-1 text-center text-sm text-[var(--color-text-secondary)]">We&apos;ll tell you when someone verifies.</span>
+        ) : (
+          <PillButton variant="outline" onClick={onNotify} className="flex-1">Notify me</PillButton>
+        )}
+        {m.url && (
+          <a href={m.url} target="_blank" rel="noreferrer" className="inline-flex min-h-[44px] items-center px-2 text-sm font-semibold text-[var(--color-primary)] no-underline">
+            Job
+          </a>
+        )}
+      </div>
+    </article>
   );
 }
