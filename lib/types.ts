@@ -50,6 +50,9 @@ export interface User {
   work_email?: string | null;
   work_email_domain?: string | null;
   work_email_verified_at?: string | null;
+  employment_status?: "employed" | "between_jobs" | null;
+  last_employer?: string | null;
+  show_name_to_verified?: boolean;
   /** Seeker opt-in: visible to givers as an anonymous card (PRD v2, A2). Defaults to false. */
   open_to_referrals?: boolean;
   anonymous_summary?: string | null;

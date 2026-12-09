@@ -53,7 +53,10 @@ export async function GET() {
   const all = [...(asSeeker ?? []), ...(asGiver ?? [])];
   const personIds = Array.from(new Set(all.flatMap((r) => [r.seeker_id, r.giver_id])));
   const { data: people } = personIds.length
-    ? await supabase.from("users").select("id, full_name, job_title, company, work_email_verified_at").in("id", personIds)
+    ? await supabase
+        .from("users")
+        .select("id, full_name, job_title, company, work_email_verified_at, show_name_to_verified")
+        .in("id", personIds)
     : { data: [] as any[] };
   const byId = new Map((people ?? []).map((p) => [p.id, p]));
 
@@ -63,7 +66,10 @@ export async function GET() {
     let giver = byId.get(r.giver_id) ?? null;
     const preAccept = r.direction === "giver_initiated" && ["offered", "declined", "expired"].includes(r.status);
     if (preAccept) {
-      if (r.giver_id === user.id) seeker = seeker ? { ...seeker, full_name: null } : null;
+      // A between-jobs seeker may show their name to verified givers before accept (PRD H9).
+      if (r.giver_id === user.id) {
+        seeker = seeker ? { ...seeker, full_name: seeker.show_name_to_verified ? seeker.full_name : null } : null;
+      }
       if (r.seeker_id === user.id) giver = giver ? { ...giver, full_name: null } : null;
     }
     // Expose a yes/no for this viewer, not the list of user ids.

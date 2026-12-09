@@ -22,7 +22,7 @@ function cleanDate(v: unknown): string | null | "invalid" {
 }
 
 const SELECT =
-  "employment_status, last_employer, last_employer_ended_on, current_role_started_on, target_roles, notice_period, actively_looking_until, former_employee_verified_at";
+  "employment_status, last_employer, last_employer_ended_on, current_role_started_on, target_roles, notice_period, actively_looking_until, former_employee_verified_at, show_name_to_verified";
 
 /** Optional seeker and professional details: employment status, target roles, notice period, actively looking. */
 export async function GET() {
@@ -70,6 +70,7 @@ export async function POST(request: Request) {
     }
     update.notice_period = body.noticePeriod ?? null;
   }
+  if ("showNameToVerified" in body) update.show_name_to_verified = body.showNameToVerified === true;
   if ("activelyLooking" in body) {
     // Opt-in and off by default. It lapses after 30 days so stale tags don't mislead givers.
     update.actively_looking_until = body.activelyLooking

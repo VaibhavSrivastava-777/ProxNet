@@ -228,7 +228,9 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
             {user.job_title || "Add your designation"}
           </div>
           <div className="flex items-center justify-center gap-1.5 text-sm font-semibold">
-            {verified && hasCompany ? (
+            {user.employment_status === "between_jobs" && user.last_employer?.trim() ? (
+              <span>Ex-{user.last_employer.trim()}</span>
+            ) : verified && hasCompany ? (
               <>
                 <span>{user.company}</span>
                 <span

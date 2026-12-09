@@ -40,7 +40,7 @@ export async function getCompanyMembers(company: string, excludeUserId?: string,
 
   const { data, error } = await supabase
     .from("users")
-    .select("id, full_name, job_title, company, profile_photo_url, visibility, work_email_verified_at")
+    .select("id, full_name, job_title, company, profile_photo_url, visibility, work_email_verified_at, employment_status")
     .eq("is_active", true)
     .eq("is_blocked", false)
     .not("company", "is", null)
@@ -48,9 +48,9 @@ export async function getCompanyMembers(company: string, excludeUserId?: string,
 
   if (error) throw error;
 
-  // All professionals are listed. Only verified ones can accept (checked when requesting and accepting).
+  // Between-jobs professionals are never givers for their former company (PRD H3).
   return (data ?? [])
-    .filter((u) => normalizeCompany(u.company) === key && u.id !== excludeUserId)
+    .filter((u) => normalizeCompany(u.company) === key && u.id !== excludeUserId && u.employment_status !== "between_jobs")
     .slice(0, limit);
 }
 
@@ -60,7 +60,7 @@ export async function getCompanyDirectory() {
 
   const { data: users, error } = await supabase
     .from("users")
-    .select("company, work_email_verified_at")
+    .select("company, work_email_verified_at, employment_status")
     .eq("is_active", true)
     .eq("is_blocked", false)
     .not("company", "is", null)
@@ -69,6 +69,7 @@ export async function getCompanyDirectory() {
 
   const counts = new Map<string, { name: string; count: number; verifiedCount: number }>();
   for (const u of users ?? []) {
+    if (u.employment_status === "between_jobs") continue;
     const key = normalizeCompany(u.company);
     if (!key) continue;
     const verified = isWorkEmailFresh(u.work_email_verified_at) ? 1 : 0;

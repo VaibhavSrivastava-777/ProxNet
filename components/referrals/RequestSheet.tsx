@@ -5,6 +5,26 @@ import { useEffect, useState } from "react";
 type Giver = { id: string; name: string; title: string | null };
 const NOTE_MAX = 200;
 
+/** Copies an invite message with a ProxNet link, for anyone at the company to respond (PRD D3). */
+function InviteButton({ company, roleTitle }: { company: string; roleTitle: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    const link = typeof window !== "undefined" ? `${window.location.origin}/referrals` : "/referrals";
+    const text = `Hi, I'm looking for a ${roleTitle} role at ${company}. If you work there, would you be open to referring me? You can respond here: ${link}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <button type="button" onClick={copy} className="btn btn-secondary btn-sm self-start">
+      {copied ? "Invite copied" : `Invite someone at ${company}`}
+    </button>
+  );
+}
+
 /**
  * Seeker asks a verified insider for a referral. The seeker picks the insider (or the best match),
  * and reviews and edits the message before it is sent (UX review item 13).
@@ -82,9 +102,12 @@ export function RequestSheet({
 
         {givers === null && <p className="m-0 text-sm text-[var(--color-text-tertiary)]">Finding professionals…</p>}
         {givers !== null && givers.length === 0 && (
-          <p className="m-0 text-sm text-[var(--color-text-secondary)]">
-            No verified professionals at {company} are available yet. Check back soon.
-          </p>
+          <div className="flex flex-col gap-2">
+            <p className="m-0 text-sm text-[var(--color-text-secondary)]">
+              No verified professionals at {company} are available yet. Invite a former colleague to join and refer you.
+            </p>
+            <InviteButton company={company} roleTitle={roleTitle} />
+          </div>
         )}
 
         {givers && givers.length > 0 && (
