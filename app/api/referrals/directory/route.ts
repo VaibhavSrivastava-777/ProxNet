@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getCompanyDirectory, normalizeCompany } from "@/lib/referrals";
+import { getCompanyDirectory, getExcludedGiverIds, normalizeCompany } from "@/lib/referrals";
 import { publicPhotoUrl } from "@/lib/photo-visibility";
 
 /**
  * Full searchable index (companies + professionals) for the referrals search box.
  * The client loads this once and filters in memory, so typing never waits on the server.
- * Results include verified and unverified professionals; the caller is excluded.
+ * The caller is excluded, and so is anyone already working on a referral with them or who
+ * declined them recently. Unverified professionals are still returned so the client can count
+ * them, but the search UI does not offer them as actionable rows.
  */
 export async function GET() {
   const user = await getCurrentUser();
@@ -32,7 +34,8 @@ export async function GET() {
     .neq("id", user.id)
     .limit(5000);
 
-  const people = (data ?? []).map((m) => ({
+  const excluded = await getExcludedGiverIds(user.id);
+  const people = (data ?? []).filter((m) => !excluded.has(m.id)).map((m) => ({
     id: m.id,
     name: m.full_name || "Professional",
     title: m.job_title || null,

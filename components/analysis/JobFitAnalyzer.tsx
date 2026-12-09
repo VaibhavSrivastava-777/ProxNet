@@ -93,9 +93,12 @@ export function JobFitAnalyzer() {
               {result.insiderCount} verified {result.insiderCount === 1 ? "insider" : "insiders"} here
             </div>
             <p className="m-0 text-sm text-[var(--color-text-secondary)]">
-              Ask one of them for a referral. You pay 1 credit only if they accept.
+              Ask one of them for a referral. Choose the one you know best.
             </p>
-            <Link href="/referrals" className="btn btn-primary self-start">
+            <Link
+              href={`/referrals?company=${encodeURIComponent(result.company)}&role=${encodeURIComponent(a.title || "")}`}
+              className="btn btn-primary self-start"
+            >
               Request a referral
             </Link>
           </section>

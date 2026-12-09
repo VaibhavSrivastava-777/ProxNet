@@ -180,3 +180,35 @@ export async function notify(userId: string, title: string, body: string, url: s
     console.error("Referral notification failed:", err);
   }
 }
+
+/** Referral states in which a professional is already working on a referral with the seeker. */
+const ACTIVE_REFERRAL_STATUSES = ["requested", "offered", "accepted", "referral_posted"];
+/** Days a professional who declined the seeker stays out of the seeker's lists. */
+export const DECLINE_COOLDOWN_DAYS = 30;
+
+/**
+ * Professionals the seeker should not see again: anyone already working on a referral with
+ * them, and anyone who declined them within the cooldown. Declines have no timestamp of their
+ * own, so the request's created_at is used.
+ */
+export async function getExcludedGiverIds(seekerId: string): Promise<Set<string>> {
+  const supabase = createAdminClient();
+  const { data, error } = await supabase
+    .from("referral_requests")
+    .select("giver_id, status, created_at")
+    .eq("seeker_id", seekerId)
+    .limit(1000);
+  if (error) throw error;
+
+  const cutoff = Date.now() - DECLINE_COOLDOWN_DAYS * 24 * 60 * 60 * 1000;
+  const excluded = new Set<string>();
+  for (const r of data ?? []) {
+    if (!r.giver_id) continue;
+    if (ACTIVE_REFERRAL_STATUSES.includes(r.status)) {
+      excluded.add(r.giver_id);
+    } else if (r.status === "declined" && new Date(r.created_at).getTime() >= cutoff) {
+      excluded.add(r.giver_id);
+    }
+  }
+  return excluded;
+}

@@ -19,6 +19,7 @@ type Props = {
   onQueryChange: (q: string) => void;
   verifiedOnly: boolean;
   balance: number;
+  creditsOn: boolean;
   canRequest: boolean;
   busyId: string | null;
   onRequest: (giverId: string) => Promise<unknown>;
@@ -61,6 +62,7 @@ export function ReferralSearch({
   onQueryChange,
   verifiedOnly,
   balance,
+  creditsOn,
   canRequest,
   busyId,
   onRequest,
@@ -153,7 +155,7 @@ export function ReferralSearch({
               <div className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-secondary)]">Professionals</div>
               <ul className="flex flex-col list-none p-0 m-0 overflow-hidden rounded-[var(--radius-lg)] bg-[var(--color-surface)] shadow-[var(--shadow-card)] divide-y divide-[var(--color-border-light)]">
                 {results.people.map((p) => {
-                  const cannotAfford = balance < 1;
+                  const cannotAfford = creditsOn && balance < 1;
                   const disabled = !canRequest || !p.verified || cannotAfford || busyId === p.id;
                   return (
                     <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-3">
