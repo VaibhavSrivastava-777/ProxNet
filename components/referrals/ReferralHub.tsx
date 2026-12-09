@@ -53,10 +53,12 @@ const STATUS_TEXT: Record<Req["status"], string> = {
 };
 
 export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
-  const [tab, setTab] = useState<Tab>("find");
+  // Mode switch: the user's choice wins; otherwise verified givers land on "Refer someone".
+  const [pickedTab, setPickedTab] = useState<Tab | null>(null);
   const [activitySection, setActivitySection] = useState<ActivitySection>("for-you");
   const [hub, setHub] = useState<Hub | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const dismissNotice = useCallback(() => setNotice(null), []);
   const [busyId, setBusyId] = useState<string | null>(null);
   // Lives here (not in FindReferral) so switching tabs does not reload it.
   const [companies, setCompanies] = useState<Company[] | null>(null);
@@ -138,6 +140,8 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
   const sentToMe = (hub?.asSeeker ?? []).filter((r) => r.status !== "offered");
 
   const withdraw = (id: string) => setWithdrawId(id);
+  const tab: Tab = pickedTab ?? (hub?.verified ? "candidates" : "find");
+  const setTab = setPickedTab;
   const pendingIncoming = incoming.filter((r) => r.status === "requested").length + offersForMe.length;
   // Credits are off by default (PRD v2, section 7); the copy only mentions them when the server charges.
   const creditsOn = (hub?.creditCost ?? 0) > 0;
@@ -176,12 +180,10 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
       >
         <div className="flex gap-1 rounded-xl bg-[var(--color-surface-hover)] p-1 sm:gap-1.5 sm:rounded-none sm:bg-transparent sm:p-0">
           <TabButton active={tab === "find"} onClick={() => setTab("find")} icon={<SearchIcon />}>
-            <span className="hidden sm:inline">Find a referral</span>
-            <span className="sm:hidden">Find</span>
+            Get referred
           </TabButton>
           <TabButton active={tab === "candidates"} onClick={() => setTab("candidates")} icon={<UsersIcon />}>
-            <span className="hidden sm:inline">Find candidates</span>
-            <span className="sm:hidden">Candidates</span>
+            Refer someone
           </TabButton>
           <TabButton active={tab === "activity"} onClick={() => setTab("activity")} icon={<InboxIcon />}>
             Activity
@@ -209,18 +211,7 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
         />
       )}
 
-      {notice && (
-        <div
-          role="status"
-          className={`rounded-lg px-4 py-2 text-sm ${
-            notice.kind === "ok"
-              ? "bg-[var(--color-primary-subtle)] text-[var(--color-primary)]"
-              : "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300"
-          }`}
-        >
-          {notice.text}
-        </div>
-      )}
+      {notice && <Toast notice={notice} onDismiss={dismissNotice} />}
 
       {tab === "find" && requestedRole && activeCompany && (
         <p className="m-0 text-sm text-[var(--color-text-secondary)]">
@@ -251,6 +242,7 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
 
       {tab === "candidates" && (
         <>
+          {hub?.verified && <PipelineHeader requests={hub.asGiver} />}
           <ProfessionalSearch
             verified={!!hub?.verified}
             onOffered={(text) => {
@@ -361,6 +353,115 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Giver pipeline counts, shown at the top of "Refer someone" (UX review section 6). */
+function PipelineHeader({ requests }: { requests: Req[] }) {
+  const count = (statuses: Req["status"][]) => requests.filter((r) => statuses.includes(r.status)).length;
+  const cells = [
+    { label: "Pending", value: count(["requested", "offered"]) },
+    { label: "Accepted", value: count(["accepted"]) },
+    { label: "Submitted", value: count(["referral_posted"]) },
+    { label: "Confirmed", value: count(["completed"]) },
+  ];
+  return (
+    <div className="grid grid-cols-4 gap-2 rounded-[var(--radius-lg)] bg-[var(--color-surface)] p-3 shadow-[var(--shadow-card)]">
+      {cells.map((c) => (
+        <div key={c.label} className="text-center">
+          <div className="text-lg font-bold">{c.value}</div>
+          <div className="text-[11px] text-[var(--color-text-secondary)]">{c.label}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Bottom-sheet form for an offer: optional role field, note, send. Replaces the inline offer form. */
+function OfferSheet({
+  title,
+  subtitle,
+  roleInput,
+  note,
+  onNoteChange,
+  error,
+  sending,
+  onCancel,
+  onSend,
+}: {
+  title: string;
+  subtitle?: string | null;
+  roleInput?: { value: string; onChange: (v: string) => void; placeholder: string };
+  note: string;
+  onNoteChange: (v: string) => void;
+  error: string | null;
+  sending: boolean;
+  onCancel: () => void;
+  onSend: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center" onClick={onCancel}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="offer-sheet-title"
+        onClick={(e) => e.stopPropagation()}
+        className="card flex w-full max-w-md flex-col gap-3 p-5"
+      >
+        <div className="min-w-0">
+          <h2 id="offer-sheet-title" className="text-h3 m-0">{title}</h2>
+          {subtitle && <p className="m-0 text-sm text-[var(--color-text-secondary)] break-words">{subtitle}</p>}
+        </div>
+        {roleInput && (
+          <input
+            className="input"
+            value={roleInput.value}
+            onChange={(e) => roleInput.onChange(e.target.value)}
+            placeholder={roleInput.placeholder}
+            maxLength={80}
+            aria-label="Role title"
+          />
+        )}
+        <textarea
+          className="input min-h-[96px]"
+          value={note}
+          onChange={(e) => onNoteChange(e.target.value)}
+          maxLength={200}
+          placeholder="Optional note (200 characters max)"
+          aria-label="Note to candidate"
+        />
+        {error && <p className="m-0 text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onCancel} disabled={sending} className="btn btn-secondary btn-sm">
+            Cancel
+          </button>
+          <button type="button" onClick={onSend} disabled={sending} className="btn btn-primary btn-sm">
+            {sending ? "Sending…" : "Send offer"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Short-lived status message above the mobile nav. Errors stay a little longer. */
+function Toast({ notice, onDismiss }: { notice: Notice; onDismiss: () => void }) {
+  useEffect(() => {
+    const timer = window.setTimeout(onDismiss, notice.kind === "err" ? 6000 : 4000);
+    return () => window.clearTimeout(timer);
+  }, [notice, onDismiss]);
+  return (
+    <div
+      role="status"
+      className={`fixed bottom-24 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 items-start justify-between gap-3 rounded-xl px-4 py-3 text-sm shadow-lg md:bottom-6 ${
+        notice.kind === "ok" ? "bg-[var(--color-text)] text-[var(--color-surface)]" : "bg-red-600 text-white"
+      }`}
+    >
+      <span>{notice.text}</span>
+      <button type="button" onClick={onDismiss} aria-label="Dismiss" className="border-none bg-transparent p-0 text-inherit opacity-80 cursor-pointer">
+        ×
+      </button>
     </div>
   );
 }
@@ -1036,51 +1137,36 @@ function ProfessionalSearch({ verified, onOffered }: { verified: boolean; onOffe
         <div key={c.id} className="card flex flex-col gap-2 p-4">
           <div className="text-sm font-semibold break-words">{c.headline}</div>
           {c.summary && <p className="m-0 line-clamp-3 text-sm text-[var(--color-text-secondary)]">{c.summary}</p>}
-          {offering === c.id ? (
-            <div className="flex flex-col gap-2 pt-1">
-              <input
-                className="input"
-                value={offerRole}
-                onChange={(e) => setOfferRole(e.target.value)}
-                placeholder="Role you are hiring for, e.g. Kubernetes Platform Engineer"
-                maxLength={80}
-                aria-label="Role title"
-              />
-              <textarea
-                className="input min-h-[72px]"
-                value={offerNote}
-                onChange={(e) => setOfferNote(e.target.value)}
-                maxLength={200}
-                placeholder="Optional note (200 characters max)"
-                aria-label="Note to candidate"
-              />
-              {offerError && <p className="m-0 text-sm text-red-600 dark:text-red-400">{offerError}</p>}
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setOffering(null)} className="btn btn-secondary btn-sm">Cancel</button>
-                <button type="button" onClick={() => sendSearchOffer(c.id)} disabled={offerSending} className="btn btn-primary btn-sm">
-                  {offerSending ? "Sending…" : "Send offer"}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex justify-end gap-2 pt-1">
-              <button type="button" onClick={() => setViewing(c)} className="btn btn-secondary btn-sm">View profile</button>
-              <button
-                type="button"
-                onClick={() => {
-                  setOffering(c.id);
-                  setOfferRole("");
-                  setOfferNote("");
-                  setOfferError(null);
-                }}
-                className="btn btn-secondary btn-sm"
-              >
-                Offer referral
-              </button>
-            </div>
-          )}
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" onClick={() => setViewing(c)} className="btn btn-secondary btn-sm">View profile</button>
+            <button
+              type="button"
+              onClick={() => {
+                setOffering(c.id);
+                setOfferRole("");
+                setOfferNote("");
+                setOfferError(null);
+              }}
+              className="btn btn-secondary btn-sm"
+            >
+              Offer referral
+            </button>
+          </div>
         </div>
       ))}
+      {offering && (
+        <OfferSheet
+          title="Offer referral"
+          subtitle={results?.find((x) => x.id === offering)?.headline ?? null}
+          roleInput={{ value: offerRole, onChange: setOfferRole, placeholder: "Role you are hiring for, e.g. Kubernetes Platform Engineer" }}
+          note={offerNote}
+          onNoteChange={setOfferNote}
+          error={offerError}
+          sending={offerSending}
+          onCancel={() => setOffering(null)}
+          onSend={() => sendSearchOffer(offering)}
+        />
+      )}
       {viewing && (
         <ProfileModal
           card={viewing}
@@ -1117,33 +1203,8 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
 
-  useEffect(() => {
-    if (!verified) return;
-    fetch("/api/referrals/open-roles", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j) => {
-        // Alphabetical by title, then location, so the dropdown is easy to scan.
-        const list: OpenRole[] = [...(j.roles ?? [])].sort(
-          (a: OpenRole, b: OpenRole) =>
-            (a.title ?? "").localeCompare(b.title ?? "", undefined, { sensitivity: "base" }) ||
-            (a.location ?? "").localeCompare(b.location ?? "", undefined, { sensitivity: "base" })
-        );
-        setRoles(list);
-        if (list.length > 0) setSource(list[0].id);
-      })
-      .catch(() => setRoles([]));
-  }, [verified]);
-
-  const search = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const picked = source !== "paste" ? roles?.find((r) => r.id === source) : null;
-    const body = picked
-      ? { role: picked.title, jobId: picked.id }
-      : { role: pastedTitle.trim(), description: pastedDescription.trim() || undefined };
-    if (!body.role || body.role.length < 2) {
-      setError("Enter the role title.");
-      return;
-    }
+  // Runs a candidate search. Shared by the form, the role picker and the automatic first load.
+  const runSearch = useCallback(async (body: { role: string; jobId?: string; description?: string }) => {
     setError(null);
     setLoading(true);
     setOpenId(null);
@@ -1166,6 +1227,42 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    if (!verified) return;
+    fetch("/api/referrals/open-roles", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => {
+        // Alphabetical by title, then location, so the dropdown is easy to scan.
+        const list: OpenRole[] = [...(j.roles ?? [])].sort(
+          (a: OpenRole, b: OpenRole) =>
+            (a.title ?? "").localeCompare(b.title ?? "", undefined, { sensitivity: "base" }) ||
+            (a.location ?? "").localeCompare(b.location ?? "", undefined, { sensitivity: "base" })
+        );
+        setRoles(list);
+        // Default landing: the first role's candidates load straight away.
+        if (list.length > 0) {
+          setSource(list[0].id);
+          runSearch({ role: list[0].title, jobId: list[0].id });
+        }
+      })
+      .catch(() => setRoles([]));
+  }, [verified, runSearch]);
+
+  const search = (e: React.FormEvent) => {
+    e.preventDefault();
+    const picked = source !== "paste" ? roles?.find((r) => r.id === source) : null;
+    if (picked) {
+      runSearch({ role: picked.title, jobId: picked.id });
+      return;
+    }
+    const role = pastedTitle.trim();
+    if (role.length < 2) {
+      setError("Enter the role title.");
+      return;
+    }
+    runSearch({ role, description: pastedDescription.trim() || undefined });
   };
 
   const sendOffer = async (candidateId: string) => {
@@ -1213,7 +1310,16 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
         {hasRoles && (
           <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--color-text-secondary)]">
             Role
-            <select className="input text-[13px]" value={source} onChange={(e) => setSource(e.target.value)}>
+            <select
+              className="input text-[13px]"
+              value={source}
+              onChange={(e) => {
+                const v = e.target.value;
+                setSource(v);
+                const picked = v !== "paste" ? roles?.find((r) => r.id === v) : null;
+                if (picked) runSearch({ role: picked.title, jobId: picked.id });
+              }}
+            >
               {roles!.map((r) => (
                 <option key={r.id} value={r.id} className="text-[13px]">
                   {r.title}
@@ -1298,7 +1404,10 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
               <div className="text-sm font-semibold break-words">{c.headline}</div>
             </div>
             {c.fit !== null && (
-              <span className="badge badge-success shrink-0" title="Estimated fit to this role">
+              <span
+                className={`badge shrink-0 ${c.fit >= 80 ? "badge-success" : c.fit >= 60 ? "badge-warning" : "badge-neutral"}`}
+                title="Estimated fit to this role"
+              >
                 {c.fit}% fit
               </span>
             )}
@@ -1315,37 +1424,36 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
             </div>
           )}
 
-          {openId === c.id ? (
-            <div className="flex flex-col gap-2 pt-1">
-              <textarea
-                className="input min-h-[72px]"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                maxLength={200}
-                placeholder="Optional note (200 characters max)"
-                aria-label="Note to candidate"
-              />
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setOpenId(null)} className="btn btn-secondary btn-sm">
-                  Cancel
-                </button>
-                <button type="button" onClick={() => sendOffer(c.id)} disabled={sending} className="btn btn-primary btn-sm">
-                  {sending ? "Sending…" : "Send offer"}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex justify-end gap-2 pt-1">
-              <button type="button" onClick={() => setViewing(c)} className="btn btn-secondary btn-sm">
-                View profile
-              </button>
-              <button type="button" onClick={() => { setOpenId(c.id); setNote(""); setError(null); }} className="btn btn-secondary btn-sm">
-                Offer referral
-              </button>
-            </div>
-          )}
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" onClick={() => setViewing(c)} className="btn btn-secondary btn-sm">
+              View profile
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpenId(c.id);
+                setNote("");
+                setError(null);
+              }}
+              className="btn btn-secondary btn-sm"
+            >
+              Offer referral
+            </button>
+          </div>
         </div>
       ))}
+      {openId && (
+        <OfferSheet
+          title="Offer referral"
+          subtitle={[candidates?.find((x) => x.id === openId)?.headline, activeRole].filter(Boolean).join(" · ") || null}
+          note={note}
+          onNoteChange={setNote}
+          error={error}
+          sending={sending}
+          onCancel={() => setOpenId(null)}
+          onSend={() => sendOffer(openId)}
+        />
+      )}
       {viewing && (
         <ProfileModal
           card={viewing}
