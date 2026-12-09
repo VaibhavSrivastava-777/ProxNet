@@ -2,7 +2,10 @@
 
 import { PersonCard } from "@/components/referrals/PersonCard";
 import { ReferralDetailsPrompt } from "@/components/referrals/ReferralDetailsPrompt";
+import { GiverQueue } from "@/components/referrals/GiverQueue";
+import { CompanyTile } from "@/components/referrals/ui";
 import { MatchesFeed } from "@/components/referrals/MatchesFeed";
+import { OfferSheet } from "@/components/referrals/OfferSheet";
 import { PostAcceptChecklist } from "@/components/referrals/PostAcceptChecklist";
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 
@@ -81,7 +84,7 @@ type CandidateCard = {
   signals: CandidateSignals;
 };
 type Hub = { balance: number; verified: boolean; creditCost: number; asSeeker: Req[]; asGiver: Req[] };
-type Tab = "find" | "candidates" | "activity";
+type Tab = "jobs" | "refer" | "companies" | "activity";
 type ActivitySection = "for-you" | "sent";
 type Notice = { kind: "ok" | "err"; text: string };
 
@@ -110,7 +113,7 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
   // Set when the user clears a company that came in via the analyzer link (?company=).
   const [dismissedCompany, setDismissedCompany] = useState<string | null>(null);
   // Find a referral lists verified professionals only (unverified people are counted, not offered).
-  const verifiedOnly = true;
+  const verifiedOnly = false;
   // Withdraw confirmation is a sheet, not a browser dialog.
   const [withdrawId, setWithdrawId] = useState<string | null>(null);
 
@@ -184,7 +187,7 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
   const sentToMe = (hub?.asSeeker ?? []).filter((r) => r.status !== "offered");
 
   const withdraw = (id: string) => setWithdrawId(id);
-  const tab: Tab = pickedTab ?? (hub?.verified ? "candidates" : "find");
+  const tab: Tab = pickedTab ?? (hub?.verified ? "refer" : "jobs");
   const setTab = setPickedTab;
   const pendingIncoming = incoming.filter((r) => r.status === "requested").length + offersForMe.length;
   // Credits are off by default (PRD v2, section 7); the copy only mentions them when the server charges.
@@ -192,45 +195,36 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
 
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
-      <header className="flex items-center justify-between gap-3 rounded-xl bg-[var(--color-lilac-subtle)] p-4">
-        <div className="min-w-0">
-          <h1 className="text-h2 m-0 max-sm:text-lg">Referrals</h1>
-          <p className="text-caption m-0 max-sm:hidden">
-            {creditsOn
-              ? "Ask a professional at your target company. You pay 1 credit only when they accept."
-              : "Ask a professional at your target company."}
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <Link href="/analyze" className="btn btn-primary btn-sm no-underline">
-            Check job fit
-          </Link>
-        </div>
-      </header>
-
-      {tab === "candidates" && hub && !hub.verified && <WorkEmailVerification />}
+      <h1 className="text-h2 m-0">Referrals</h1>
 
       {!hasResume && <ResumeBanner />}
 
-      <nav
-        className="sticky top-0 z-10 -mx-4 bg-[var(--color-bg)] px-4 pb-2 pt-1 sm:static sm:mx-0 sm:bg-transparent sm:p-0 sm:border-b sm:border-[var(--color-border-light)] sm:pb-2"
-        aria-label="Referral sections"
-      >
-        <div className="flex gap-1 rounded-xl bg-[var(--color-surface-hover)] p-1 sm:gap-1.5 sm:rounded-none sm:bg-transparent sm:p-0">
-          <TabButton active={tab === "find"} onClick={() => setTab("find")} icon={<SearchIcon />}>
-            Get referred
-          </TabButton>
-          <TabButton active={tab === "candidates"} onClick={() => setTab("candidates")} icon={<UsersIcon />}>
-            Refer someone
-          </TabButton>
-          <TabButton active={tab === "activity"} onClick={() => setTab("activity")} icon={<InboxIcon />}>
-            Activity
-            {pendingIncoming > 0 && (
-              <span className="rounded-full bg-[var(--color-accent)] px-1.5 text-[11px] font-bold leading-4 text-white">
-                {pendingIncoming}
-              </span>
-            )}
-          </TabButton>
+      <nav className="sticky top-0 z-10 -mx-4 border-b border-[var(--color-border-light)] bg-[var(--color-bg)] px-4 sm:static sm:mx-0 sm:px-0" aria-label="Referral sections">
+        <div className="flex">
+          {(
+            [
+              { key: "jobs", label: "Jobs" },
+              { key: "refer", label: "Refer" },
+              { key: "companies", label: "Companies" },
+              { key: "activity", label: "Activity" },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setTab(t.key)}
+              aria-current={tab === t.key ? "page" : undefined}
+              className={`relative flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-1.5 border-none bg-transparent px-1 text-sm font-semibold sm:flex-none sm:px-5 ${
+                tab === t.key ? "text-[var(--color-text)]" : "text-[var(--color-text-tertiary)]"
+              }`}
+            >
+              {t.label}
+              {t.key === "activity" && pendingIncoming > 0 && (
+                <span className="rounded-full bg-[var(--color-accent)] px-1.5 text-[11px] font-bold leading-4 text-white">{pendingIncoming}</span>
+              )}
+              {tab === t.key && <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-[var(--color-primary)]" />}
+            </button>
+          ))}
         </div>
       </nav>
 
@@ -251,26 +245,55 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
 
       {notice && <Toast notice={notice} onDismiss={dismissNotice} />}
 
-      {tab === "find" && requestedRole && activeCompany && (
-        <p className="m-0 text-sm text-[var(--color-text-secondary)]">
-          Looking for a referral for <strong className="text-[var(--color-text)]">{requestedRole}</strong> at {activeCompany.name}.
-        </p>
+      {tab === "jobs" && (
+        <>
+          <MatchesFeed
+            onOpenActivity={() => setTab("activity")}
+            onSent={(text) => {
+              setNotice({ kind: "ok", text });
+              loadHub();
+            }}
+          />
+          <ReferralDetailsPrompt />
+        </>
       )}
 
-      {tab === "find" && (
-        <MatchesFeed
-          onSent={(text) => {
-            setNotice({ kind: "ok", text });
-            loadHub();
-          }}
-        />
+      {tab === "refer" && (
+        <>
+          {hub && !hub.verified && <WorkEmailVerification />}
+          {hub?.verified && (
+            <>
+              <GiverQueue
+                onOffered={(text) => {
+                  setNotice({ kind: "ok", text });
+                  loadHub();
+                }}
+              />
+              <details className="rounded-2xl bg-[var(--color-surface-hover)] p-4">
+                <summary className="min-h-[24px] cursor-pointer text-sm font-semibold">Find candidates another way</summary>
+                <div className="mt-4 flex flex-col gap-4">
+                  <CandidateFinder
+                    verified
+                    onOffered={(text) => {
+                      setNotice({ kind: "ok", text });
+                      loadHub();
+                    }}
+                  />
+                  <ProfessionalSearch
+                    verified
+                    onOffered={(text) => {
+                      setNotice({ kind: "ok", text });
+                      loadHub();
+                    }}
+                  />
+                </div>
+              </details>
+            </>
+          )}
+        </>
       )}
 
-      {tab === "find" && <ReferralDetailsPrompt />}
-
-      {tab === "find" && <h2 className="text-h3 m-0 mt-2">Browse by company</h2>}
-
-      {tab === "find" && (
+      {tab === "companies" && (
         <FindReferral
           balance={hub?.balance ?? 0}
           creditsOn={creditsOn}
@@ -291,28 +314,9 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
         />
       )}
 
-      {tab === "candidates" && (
-        <>
-          {hub?.verified && <PipelineHeader requests={hub.asGiver} />}
-          <CandidateFinder
-          verified={!!hub?.verified}
-          onOffered={(text) => {
-            setNotice({ kind: "ok", text });
-            loadHub();
-          }}
-        />
-          <ProfessionalSearch
-            verified={!!hub?.verified}
-            onOffered={(text) => {
-              setNotice({ kind: "ok", text });
-              loadHub();
-            }}
-          />
-        </>
-      )}
-
       {tab === "activity" && (
         <div className="flex flex-col gap-4">
+          {hub?.verified && <PipelineHeader requests={hub.asGiver} />}
           <div className="flex gap-1 self-start rounded-full bg-[var(--color-surface-hover)] p-1" role="tablist" aria-label="Activity">
             {(
               [
@@ -430,72 +434,6 @@ function PipelineHeader({ requests }: { requests: Req[] }) {
 }
 
 /** Bottom-sheet form for an offer: optional role field, note, send. Replaces the inline offer form. */
-function OfferSheet({
-  title,
-  subtitle,
-  roleInput,
-  note,
-  onNoteChange,
-  error,
-  sending,
-  onCancel,
-  onSend,
-}: {
-  title: string;
-  subtitle?: string | null;
-  roleInput?: { value: string; onChange: (v: string) => void; placeholder: string };
-  note: string;
-  onNoteChange: (v: string) => void;
-  error: string | null;
-  sending: boolean;
-  onCancel: () => void;
-  onSend: () => void;
-}) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center" onClick={onCancel}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="offer-sheet-title"
-        onClick={(e) => e.stopPropagation()}
-        className="card flex w-full max-w-md flex-col gap-3 p-5"
-      >
-        <div className="min-w-0">
-          <h2 id="offer-sheet-title" className="text-h3 m-0">{title}</h2>
-          {subtitle && <p className="m-0 text-sm text-[var(--color-text-secondary)] break-words">{subtitle}</p>}
-        </div>
-        {roleInput && (
-          <input
-            className="input"
-            value={roleInput.value}
-            onChange={(e) => roleInput.onChange(e.target.value)}
-            placeholder={roleInput.placeholder}
-            maxLength={80}
-            aria-label="Role title"
-          />
-        )}
-        <textarea
-          className="input min-h-[96px]"
-          value={note}
-          onChange={(e) => onNoteChange(e.target.value)}
-          maxLength={200}
-          placeholder="Optional note (200 characters max)"
-          aria-label="Note to candidate"
-        />
-        {error && <p className="m-0 text-sm text-red-600 dark:text-red-400">{error}</p>}
-        <div className="flex justify-end gap-2 pt-1">
-          <button type="button" onClick={onCancel} disabled={sending} className="btn btn-secondary btn-sm">
-            Cancel
-          </button>
-          <button type="button" onClick={onSend} disabled={sending} className="btn btn-primary btn-sm">
-            {sending ? "Sending…" : "Send offer"}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /** Short-lived status message above the mobile nav. Errors stay a little longer. */
 function Toast({ notice, onDismiss }: { notice: Notice; onDismiss: () => void }) {
   useEffect(() => {
@@ -766,29 +704,26 @@ function CompanyBrowse({
       );
     }
     return (
-      <ul className="m-0 flex list-none flex-col divide-y divide-[var(--color-border-light)] overflow-hidden rounded-[var(--radius-lg)] bg-[var(--color-surface)] p-0 shadow-[var(--shadow-card)]">
-        {visible.map((c) => {
-          const shown = verifiedOnly ? c.verifiedCount : c.count;
-          return (
-            <li key={c.key}>
-              <button
-                type="button"
-                onClick={() => setSelected(c)}
-                className="flex w-full cursor-pointer items-center justify-between gap-3 border-none bg-transparent px-4 py-3 text-left"
-              >
-                <span className="min-w-0">
-                  <span className="block break-words font-semibold">{c.name}</span>
-                  {c.domain && <span className="block text-xs text-[var(--color-text-tertiary)]">{c.domain}</span>}
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        {visible.map((c) => (
+          <li key={c.key}>
+            <button
+              type="button"
+              onClick={() => setSelected(c)}
+              className="card flex min-h-[64px] w-full cursor-pointer items-center gap-3 p-3 text-left"
+            >
+              <CompanyTile name={c.name} />
+              <span className="min-w-0 flex-1">
+                <span className="block break-words text-base font-semibold">{c.name}</span>
+                <span className="block text-sm text-[var(--color-text-secondary)]">
+                  {c.count} {c.count === 1 ? "professional" : "professionals"}
+                  {c.verifiedCount > 0 ? ` · ${c.verifiedCount} verified` : ""}
                 </span>
-                <span className="flex shrink-0 items-center gap-2 text-sm text-[var(--color-text-secondary)]">
-                  {c.verifiedCount > 0 && <span className="badge badge-success">{c.verifiedCount} verified</span>}
-                  {!verifiedOnly && shown > c.verifiedCount && <span>{shown} total</span>}
-                  <span aria-hidden="true">›</span>
-                </span>
-              </button>
-            </li>
-          );
-        })}
+              </span>
+              <span aria-hidden="true" className="text-[var(--color-text-tertiary)]">›</span>
+            </button>
+          </li>
+        ))}
       </ul>
     );
   }
@@ -835,9 +770,9 @@ function CompanyBrowse({
                   g.replyTime,
                   g.responseRate !== null && g.responseRate !== undefined ? `${Math.round(g.responseRate * 100)}% answered` : null,
                 ]}
-                actionDisabled={!canRequest || cannotAfford || busyId === g.id}
+                actionDisabled={!g.verified || !canRequest || cannotAfford || busyId === g.id}
                 actionLabel={
-                  busyId === g.id ? "Sending…" : !canRequest ? "Verify to request" : cannotAfford ? "Need 1 credit" : "Request referral"
+                  busyId === g.id ? "Sending…" : !g.verified ? "Not verified yet" : !canRequest ? "Verify to request" : cannotAfford ? "Need 1 credit" : "Request referral"
                 }
                 onAction={() => onRequest(g.id)}
               />

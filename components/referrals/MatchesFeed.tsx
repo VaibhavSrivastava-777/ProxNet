@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { RequestSheet } from "@/components/referrals/RequestSheet";
+import { Avatar, Chip, CompanyTile, FooterChip, PillButton, Tick } from "@/components/referrals/ui";
 
+type Person = { id: string; name: string; title: string | null; verified: boolean };
 type Match = {
   jobId: string | null;
   title: string;
@@ -13,6 +15,7 @@ type Match = {
   postedAt: string | null;
   fit: number | null;
   insiderCount: number;
+  people?: Person[];
   replyTime: string | null;
   domain: string | null;
   joiningSoon: number;
@@ -21,38 +24,27 @@ type Match = {
 type InProgress = { company: string; status: string; requestId: string };
 type Feed = { hasResume: boolean; rankingAvailable: boolean; matches: Match[]; inProgress: InProgress[] };
 
-const STATUS_TEXT: Record<string, string> = {
-  requested: "Request sent, waiting for a reply",
-  accepted: "Accepted, next steps in Activity",
-  referral_posted: "Submitted",
-};
-
 function postedLabel(iso: string | null): string | null {
   if (!iso) return null;
   const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
-  if (days <= 0) return "posted today";
-  return `posted ${days} day${days === 1 ? "" : "s"} ago`;
-}
-
-function fitClass(fit: number): string {
-  if (fit >= 80) return "badge-success";
-  if (fit >= 60) return "badge-warning";
-  return "badge-neutral";
+  if (days <= 0) return "Today";
+  return `${days}d ago`;
 }
 
 const matchKey = (m: Match) => `${m.company.toLowerCase()}|${m.title.toLowerCase()}`;
 
 /**
- * Matches (UX review section 5): roles with verified insiders, ranked by resume fit.
- * In-progress companies sit in a strip at the top and are left out of the list.
- * "Add a job" runs the same analysis as Check job fit and adds a match card at the top.
+ * Jobs home for someone looking: every role with the professionals at that company, verified or not,
+ * and one action. Verified people can refer you now; unverified ones cannot yet, so the action is "Notify me".
  */
-export function MatchesFeed({ onSent }: { onSent: (text: string) => void }) {
+export function MatchesFeed({ onSent, onOpenActivity }: { onSent: (text: string) => void; onOpenActivity?: () => void }) {
   const [feed, setFeed] = useState<Feed | null>(null);
   const [failed, setFailed] = useState(false);
   const [asking, setAsking] = useState<Match | null>(null);
   const [added, setAdded] = useState<Match[]>([]);
   const [notified, setNotified] = useState<Set<string>>(new Set());
+  const [filter, setFilter] = useState<"all" | "verified">("all");
+  const [showAdd, setShowAdd] = useState(false);
   const [jobUrl, setJobUrl] = useState("");
   const [jobText, setJobText] = useState("");
   const [needsText, setNeedsText] = useState(false);
@@ -86,7 +78,6 @@ export function MatchesFeed({ onSent }: { onSent: (text: string) => void }) {
     const json = await res.json().catch(() => ({}));
     setAdding(false);
     if (!res.ok) {
-      // Unreadable link: ask for the description instead of failing silently.
       if (json.code === "no_job_text") setNeedsText(true);
       return setAddError(json.error || "Could not check that job.");
     }
@@ -94,6 +85,7 @@ export function MatchesFeed({ onSent }: { onSent: (text: string) => void }) {
     setJobUrl("");
     setJobText("");
     setNeedsText(false);
+    setShowAdd(false);
   };
 
   const notifyMe = async (m: Match) => {
@@ -105,73 +97,80 @@ export function MatchesFeed({ onSent }: { onSent: (text: string) => void }) {
     if (res.ok) setNotified((s) => new Set(s).add(matchKey(m)));
   };
 
-  if (failed) return <p className="m-0 text-sm text-[var(--color-text-tertiary)]">Matches are unavailable right now. Try again soon.</p>;
+  if (failed) return <p className="m-0 text-sm text-[var(--color-text-tertiary)]">Jobs are unavailable right now. Try again soon.</p>;
   if (!feed) {
     return (
-      <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading matches">
-        {[0, 1].map((i) => (
-          <div key={i} className="card h-28 animate-pulse p-4" />
+      <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading jobs">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="card h-44 animate-pulse" />
         ))}
       </div>
     );
   }
 
-  const cards = [...added, ...feed.matches];
+  const all = [...added, ...feed.matches];
+  const cards = filter === "verified" ? all.filter((m) => m.insiderCount > 0) : all;
 
   return (
-    <section className="flex flex-col gap-3" aria-label="Matches">
-      <div>
-        <h2 className="text-h3 m-0">Matches</h2>
-        <p className="text-caption m-0 mt-1">
-          {feed.hasResume && feed.rankingAvailable
-            ? "Roles where a verified professional can refer you, ranked by how well your resume fits."
-            : "Roles where a verified professional can refer you. Add your resume to see how well you fit each one."}
-        </p>
+    <section className="flex flex-col gap-4" aria-label="Jobs">
+      <div className="flex items-center gap-2 overflow-x-auto">
+        <Chip active={filter === "all"} onClick={() => setFilter("all")}>All jobs</Chip>
+        <Chip active={filter === "verified"} onClick={() => setFilter("verified")}>Can refer me now</Chip>
+        <button
+          type="button"
+          onClick={() => setShowAdd((v) => !v)}
+          className="ml-auto min-h-[36px] cursor-pointer whitespace-nowrap border-none bg-transparent px-1 text-sm font-semibold text-[var(--color-primary)]"
+        >
+          {showAdd ? "Close" : "+ Add a job"}
+        </button>
       </div>
 
-      <form onSubmit={addJob} className="card flex flex-col gap-2 p-4" aria-label="Add a job">
-        <label htmlFor="add-job-url" className="text-sm font-semibold">Add a job</label>
-        <div className="flex flex-col gap-2 sm:flex-row">
+      {showAdd && (
+        <form onSubmit={addJob} className="card flex flex-col gap-2 p-4" aria-label="Add a job">
           <input
-            id="add-job-url"
             type="url"
             value={jobUrl}
             onChange={(e) => setJobUrl(e.target.value)}
             placeholder="Paste a job link"
-            className="input flex-1"
+            aria-label="Job link"
+            className="input"
           />
-          <button type="submit" disabled={adding || !jobUrl.trim()} className="btn btn-primary btn-sm">
-            {adding ? "Checking…" : "Check job"}
-          </button>
-        </div>
-        {needsText && (
-          <textarea
-            value={jobText}
-            onChange={(e) => setJobText(e.target.value)}
-            placeholder="We couldn't read that link. Paste the job description here (at least a few sentences)."
-            className="input min-h-[120px]"
-            aria-label="Job description"
-          />
-        )}
-        {addError && <p className="m-0 text-sm text-red-600 dark:text-red-400">{addError}</p>}
-      </form>
+          {needsText && (
+            <textarea
+              value={jobText}
+              onChange={(e) => setJobText(e.target.value)}
+              placeholder="We couldn't read that link. Paste the job description here."
+              className="input min-h-[120px]"
+              aria-label="Job description"
+            />
+          )}
+          {addError && <p className="m-0 text-sm text-red-600 dark:text-red-400">{addError}</p>}
+          <PillButton submit disabled={adding || !jobUrl.trim()}>
+            {adding ? "Checking…" : "Find who can refer me"}
+          </PillButton>
+        </form>
+      )}
 
       {feed.inProgress.length > 0 && (
-        <div className="flex flex-col gap-2 rounded-lg bg-[var(--color-surface-hover)] p-3">
-          <div className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">In progress</div>
-          {feed.inProgress.map((p) => (
-            <div key={p.requestId} className="text-sm">
-              <strong>{p.company}</strong> · {STATUS_TEXT[p.status] ?? p.status}
-            </div>
-          ))}
-        </div>
+        <button
+          type="button"
+          onClick={onOpenActivity}
+          className="flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-none bg-[var(--color-surface-hover)] px-4 py-3 text-left text-sm"
+        >
+          <span>
+            <strong>{feed.inProgress.length}</strong> referral{feed.inProgress.length === 1 ? "" : "s"} in progress
+          </span>
+          <span className="font-semibold text-[var(--color-primary)]">View ›</span>
+        </button>
       )}
 
       {cards.length === 0 && (
         <div className="card flex flex-col items-start gap-2 p-4">
-          <p className="m-0 text-sm font-semibold">No matches yet</p>
+          <p className="m-0 text-sm font-semibold">{all.length === 0 ? "No jobs to show yet" : "Nothing here yet"}</p>
           <p className="m-0 text-sm text-[var(--color-text-secondary)]">
-            Add a job above and we will show who can refer you to it.
+            {all.length === 0
+              ? "Add a job link and we will show who can refer you to it."
+              : "No verified professional is at these companies yet. Switch to All jobs to be told when someone joins."}
           </p>
         </div>
       )}
@@ -179,53 +178,80 @@ export function MatchesFeed({ onSent }: { onSent: (text: string) => void }) {
       {cards.map((m, i) => {
         const key = matchKey(m);
         const interested = m.interested || notified.has(key);
+        const people = m.people ?? [];
+        const verified = people.filter((p) => p.verified);
+        const lead = verified[0] ?? people[0];
+        const when = postedLabel(m.postedAt);
         return (
-          <article key={`${key}|${i}`} className="card flex flex-col gap-2 p-4">
+          <article key={`${key}|${i}`} className="card flex flex-col gap-3 p-4">
             <div className="flex items-start gap-3">
+              <CompanyTile name={m.company} />
               <div className="min-w-0 flex-1">
-                <div className="flex items-start justify-between gap-2">
-                  <h3 className="m-0 text-sm font-semibold break-words">{m.title}</h3>
-                  {m.fit !== null && (
-                    <span className={`badge shrink-0 ${fitClass(m.fit)}`} title="Estimated fit to your resume">{m.fit}% fit</span>
-                  )}
-                </div>
-                <p className="m-0 text-xs text-[var(--color-text-secondary)]">
-                  {[m.company, m.location, postedLabel(m.postedAt)].filter(Boolean).join(" · ")}
+                <h3 className="m-0 text-base font-semibold break-words">{m.title}</h3>
+                <p className="m-0 text-sm text-[var(--color-text-secondary)] break-words">
+                  {[m.company, m.location, when].filter(Boolean).join(" · ")}
                 </p>
-                {m.domain && <p className="m-0 text-xs text-[var(--color-text-tertiary)]">{m.domain}</p>}
               </div>
-            </div>
-            <p className="m-0 text-sm text-[var(--color-text-secondary)]">
-              {m.insiderCount} verified {m.insiderCount === 1 ? "insider" : "insiders"}
-              {m.replyTime ? ` · ${m.replyTime}` : ""}
-            </p>
-            {m.joiningSoon > 0 && (
-              <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-text-tertiary)]">
-                <span>{m.joiningSoon} more joining soon</span>
-                {interested ? (
-                  <span>We&apos;ll tell you when someone joins.</span>
-                ) : (
-                  <button type="button" onClick={() => notifyMe(m)} className="bg-transparent border-none cursor-pointer p-0 text-xs font-semibold text-[var(--color-primary)] underline">
-                    Notify me
-                  </button>
-                )}
-              </div>
-            )}
-            <div className="flex flex-wrap justify-end gap-2 pt-1">
-              {m.url && (
-                <a href={m.url} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm no-underline">Details</a>
+              {m.fit !== null && (
+                <span className="shrink-0 rounded-full bg-[var(--color-success-bg)] px-2.5 py-1 text-xs font-bold text-[var(--color-success)]" title="Estimated fit to your resume">
+                  {m.fit}%
+                </span>
               )}
+            </div>
+
+            {lead ? (
+              <div className="flex items-center gap-3">
+                <div className="flex -space-x-2">
+                  {people.slice(0, 3).map((p) => (
+                    <span key={p.id} className="rounded-full ring-2 ring-[var(--color-surface)]">
+                      <Avatar name={p.name} size={36} />
+                    </span>
+                  ))}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="m-0 flex items-center gap-1 text-sm font-semibold">
+                    <span className="truncate">{lead.name}</span>
+                    {lead.verified && <Tick />}
+                    {m.insiderCount + m.joiningSoon > 1 && (
+                      <span className="shrink-0 font-normal text-[var(--color-text-secondary)]">+{m.insiderCount + m.joiningSoon - 1}</span>
+                    )}
+                  </p>
+                  <p className="m-0 truncate text-xs text-[var(--color-text-secondary)]">{lead.title ?? `Works at ${m.company}`}</p>
+                </div>
+              </div>
+            ) : (
+              <p className="m-0 text-sm text-[var(--color-text-secondary)]">No one from {m.company} is on ProxNet yet.</p>
+            )}
+
+            <FooterChip tone={m.insiderCount > 0 ? "good" : "muted"}>
+              {m.insiderCount > 0
+                ? `${m.insiderCount} verified can refer you${m.replyTime ? ` · ${m.replyTime}` : ""}`
+                : m.joiningSoon > 0
+                  ? `${m.joiningSoon} not verified yet, they can't refer you until they do`
+                  : "We can tell you when someone joins"}
+            </FooterChip>
+
+            <div className="flex items-center gap-2">
               {m.insiderCount > 0 ? (
-                <button type="button" onClick={() => setAsking(m)} className="btn btn-primary btn-sm">
-                  Ask for a referral
-                </button>
+                <PillButton onClick={() => setAsking(m)} className="flex-1">Ask for a referral</PillButton>
+              ) : interested ? (
+                <span className="flex-1 text-center text-sm text-[var(--color-text-secondary)]">We&apos;ll tell you when someone verifies.</span>
               ) : (
-                <Link href="/referrals" className="btn btn-secondary btn-sm no-underline">Browse by company</Link>
+                <PillButton variant="outline" onClick={() => notifyMe(m)} className="flex-1">Notify me</PillButton>
+              )}
+              {m.url && (
+                <a href={m.url} target="_blank" rel="noreferrer" className="inline-flex min-h-[44px] items-center px-2 text-sm font-semibold text-[var(--color-primary)] no-underline">
+                  Job
+                </a>
               )}
             </div>
           </article>
         );
       })}
+
+      <Link href="/analyze" className="self-center py-2 text-sm font-semibold text-[var(--color-primary)] no-underline">
+        Check how well you fit a job
+      </Link>
 
       {asking && (
         <RequestSheet
