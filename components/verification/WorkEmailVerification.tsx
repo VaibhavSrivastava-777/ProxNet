@@ -5,6 +5,8 @@ import { suggestCompanyName } from "@/lib/company-name-suggestion";
 
 type Status = {
   verified: boolean;
+  /** Verified before, but older than the re-verify window. */
+  lapsed: boolean;
   workEmail: string | null;
   domain: string | null;
   company: string | null;
@@ -42,7 +44,7 @@ export function WorkEmailVerification({ variant = "card", onDone, onSkip }: Prop
           setCompanyName(suggestCompanyName(j.domain));
         }
       })
-      .catch(() => setStatus({ verified: false, workEmail: null, domain: null, company: null, needsCompany: false }));
+      .catch(() => setStatus({ verified: false, lapsed: false, workEmail: null, domain: null, company: null, needsCompany: false }));
   }, []);
 
   const post = async (url: string, body: unknown) => {
@@ -56,9 +58,24 @@ export function WorkEmailVerification({ variant = "card", onDone, onSkip }: Prop
   };
 
   const finish = (company: string | null, domain: string | null) => {
-    setStatus({ verified: true, workEmail: email || status?.workEmail || null, domain, company, needsCompany: false });
+    setStatus({ verified: true, lapsed: false, workEmail: email || status?.workEmail || null, domain, company, needsCompany: false });
     setMessage({ kind: "ok", text: company ? `Verified. You are now a verified professional at ${company}.` : "Verified." });
     onDone?.({ company, domain });
+  };
+
+  const markLeft = async () => {
+    const company = status?.company ?? "your company";
+    if (!window.confirm(`Clear your verified company (${company})? You can verify a new company afterwards.`)) return;
+    setBusy(true);
+    setMessage(null);
+    const { ok, json } = await post("/api/verification/work-email/left", {});
+    setBusy(false);
+    if (!ok) return setMessage({ kind: "err", text: json.error || "Could not update your verification." });
+    setStatus({ verified: false, lapsed: false, workEmail: null, domain: null, company: null, needsCompany: false });
+    setStage("email");
+    setEmail("");
+    setCode("");
+    setMessage({ kind: "ok", text: "Done. Your verified company has been cleared." });
   };
 
   const sendCode = async (e: React.FormEvent) => {
@@ -104,12 +121,22 @@ export function WorkEmailVerification({ variant = "card", onDone, onSkip }: Prop
   // Done (card view): compact summary.
   if (status.verified && !status.needsCompany && variant === "card") {
     return (
-      <div className="card flex items-center justify-between gap-3 p-3 text-sm">
+      <div className="card flex flex-col gap-2 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
         <span>
           <strong>Verified professional</strong>
           {status.company ? ` · ${status.company}` : ""}
         </span>
-        <span className="text-xs text-[var(--color-text-secondary)]">{status.domain}</span>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs text-[var(--color-text-secondary)]">{status.domain}</span>
+          <button
+            type="button"
+            onClick={markLeft}
+            disabled={busy}
+            className="bg-transparent border-none cursor-pointer p-0 text-xs font-semibold text-[var(--color-text-secondary)] underline"
+          >
+            I&apos;ve left this company
+          </button>
+        </div>
       </div>
     );
   }
@@ -127,6 +154,23 @@ export function WorkEmailVerification({ variant = "card", onDone, onSkip }: Prop
         <h2 className={variant === "card" ? "text-h3 m-0" : "text-h2 m-0"}>{heading}</h2>
         <p className="text-caption m-0 mt-1">{body}</p>
       </div>
+
+      {status.lapsed && stage === "email" && (
+        <div className="flex flex-col gap-2 rounded-lg border border-[var(--color-border)] p-3 text-sm">
+          <p className="m-0">
+            Your verification{status.domain ? ` for ${status.domain}` : ""} is more than 90 days old, so verified access is paused.
+            Re-verify with the same company email to restore it.
+          </p>
+          <button
+            type="button"
+            onClick={markLeft}
+            disabled={busy}
+            className="self-start bg-transparent border-none cursor-pointer p-0 text-xs font-semibold text-[var(--color-text-secondary)] underline"
+          >
+            I&apos;ve left{status.company ? ` ${status.company}` : " this company"}
+          </button>
+        </div>
+      )}
 
       {stage === "email" && (
         <form onSubmit={sendCode} className="flex flex-col gap-2 sm:flex-row">

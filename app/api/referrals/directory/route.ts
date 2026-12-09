@@ -1,3 +1,4 @@
+import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -42,7 +43,7 @@ export async function GET() {
     company: (m.company ?? "").trim(),
     companyKey: normalizeCompany(m.company),
     photo: publicPhotoUrl(m),
-    verified: !!m.work_email_verified_at,
+    verified: isWorkEmailFresh(m.work_email_verified_at),
   }));
 
   return NextResponse.json({ companies, people });

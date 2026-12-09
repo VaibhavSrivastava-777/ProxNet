@@ -1,3 +1,4 @@
+import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/admin-session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -46,7 +47,7 @@ export async function GET() {
 
   for (const p of people ?? []) {
     if (p.open_to_referrals) openToReferrals++;
-    if (p.work_email_verified_at) verifiedGivers++;
+    if (isWorkEmailFresh(p.work_email_verified_at)) verifiedGivers++;
     if (p.anonymous_summary) summaries++;
     if (p.referral_embedding) rankable++;
     if (p.referral_reminder_sent_at && new Date(p.referral_reminder_sent_at).getTime() >= Date.now() - 7 * DAY_MS) {

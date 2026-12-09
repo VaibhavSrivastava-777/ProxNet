@@ -1,3 +1,4 @@
+import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { connection, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -12,6 +13,8 @@ import {
 import { cardSkills, cardSummary } from "@/lib/referrals-card";
 import { getCompanyDirectory } from "@/lib/referrals";
 import { escapeLike } from "@/lib/supabase/escape-like";
+import { seekerTrustRung } from "@/lib/trust-ladder";
+import { getGiverSignals, replyTimeLabel, tenureLabel } from "@/lib/referral-signals";
 
 const MAX_CANDIDATES = 50;
 // Candidates scored per request. Each profile embedding is 1,536 numbers, so this also bounds response work.
@@ -54,7 +57,7 @@ export async function POST(request: Request) {
     .eq("id", user.id)
     .single();
 
-  if (!me?.work_email_verified_at) {
+  if (!me || !isWorkEmailFresh(me.work_email_verified_at)) {
     return NextResponse.json({ error: "Verify your work email to find candidates." }, { status: 403 });
   }
   const myCompany = normalizeCompany(me.company);
@@ -86,7 +89,9 @@ export async function POST(request: Request) {
 
   const { data: people, error } = await supabase
     .from("users")
-    .select("id, company, full_name, job_title, anonymous_summary, tags, referral_embedding")
+    .select(
+      "id, company, full_name, job_title, anonymous_summary, tags, referral_embedding, employment_status, last_employer, current_role_started_on, notice_period, actively_looking_until, former_employee_verified_at, resume_url, resume_text"
+    )
     .eq("open_to_referrals", true)
     .eq("is_active", true)
     .eq("is_blocked", false)
@@ -110,16 +115,50 @@ export async function POST(request: Request) {
   // Employer and personal names never reach givers: the seeker's own company and name, and every known company.
   const companyNames = (await getCompanyDirectory()).map((c) => c.name);
 
-  const all = (people ?? [])
+  const visible = (people ?? [])
     .filter((p) => normalizeCompany(p.company) !== myCompany)
-    .filter((p) => !offeredIds.has(p.id))
-    .map((p) => ({
+    .filter((p) => !offeredIds.has(p.id));
+
+  // Trust, tenure and response signals (UX review sections 6, 11 and item 19). No names or employers are added.
+  const visibleIds = visible.map((p) => p.id as string);
+  const [signals, { data: vouches }] = await Promise.all([
+    getGiverSignals(supabase, visibleIds),
+    visibleIds.length
+      ? supabase.from("referral_vouches").select("seeker_id, company, voucher_id").in("seeker_id", visibleIds).limit(5000)
+      : Promise.resolve({ data: [] as { seeker_id: string; company: string; voucher_id: string }[] }),
+  ]);
+  const voucherCompany = new Map<string, string>();
+  for (const v of vouches ?? []) if (!voucherCompany.has(v.seeker_id)) voucherCompany.set(v.seeker_id, v.company);
+
+  const all = visible.map((p) => {
+    const sig = signals.get(p.id as string);
+    const hasResume = !!(p.resume_url || p.resume_text?.trim());
+    const vouchedBy = voucherCompany.get(p.id as string) ?? null;
+    return {
       id: p.id,
       headline: p.job_title || "Professional",
       summary: cardSummary(p.anonymous_summary, [p.company, p.full_name, ...companyNames]),
       skills: cardSkills(p.tags),
       fit: fitForCandidate(roleEmbedding, p.referral_embedding),
-    }));
+      trust: seekerTrustRung({
+        hasResume,
+        hasLastEmployer: !!p.last_employer?.trim(),
+        voucherCompany: vouchedBy,
+        formerEmployeeVerified: !!p.former_employee_verified_at,
+      }),
+      // Shared history is a yes/no only: the seeker's past employer is never sent to the giver.
+      sharedHistory: normalizeCompany(p.last_employer) === myCompany,
+      alreadyVouched: (vouches ?? []).some((v) => v.seeker_id === p.id && v.voucher_id === user.id),
+      signals: {
+        tenure: tenureLabel(p.current_role_started_on),
+        noticePeriod: p.notice_period ?? null,
+        activelyLooking: !!p.actively_looking_until && Date.parse(p.actively_looking_until) > Date.now(),
+        replyTime: replyTimeLabel(sig?.medianResponseHours ?? null),
+        responseRate: sig?.responseRate ?? null,
+        lastActiveAt: sig?.lastActiveAt ?? null,
+      },
+    };
+  });
 
   const scoredAll = all.filter((c) => c.fit !== null);
   const bestFit = scoredAll.length > 0 ? Math.max(...scoredAll.map((c) => c.fit as number)) : null;
@@ -138,6 +177,7 @@ export async function POST(request: Request) {
 
   return NextResponse.json({
     roleTitle,
+    giverCompany: me.company?.trim() ?? null,
     usedDescription: description.length > 0,
     jobUrl,
     candidates: scored,
