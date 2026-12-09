@@ -91,6 +91,7 @@ export async function POST(request: Request) {
       postedAt: null,
       fit: typeof analysis.fitScore === "number" ? Math.round(analysis.fitScore) : null,
       insiderCount: insiders.length,
+      people: [],
       replyTime: replyTimeLabel(median),
       domain,
       joiningSoon,

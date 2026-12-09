@@ -11,6 +11,8 @@ const JOB_POOL = 80;
 const EMBED_PER_REQUEST = 25;
 const ACTIVE_STATUSES = ["requested", "accepted", "referral_posted"];
 
+export type MatchPerson = { id: string; name: string; title: string | null; verified: boolean };
+
 export type Match = {
   jobId: string;
   title: string;
@@ -22,6 +24,8 @@ export type Match = {
   insiderCount: number;
   replyTime: string | null;
   domain: string | null;
+  /** Up to three people at the company, verified first. Unverified members cannot give a referral yet. */
+  people: MatchPerson[];
   /** Members at this company who have not verified yet ("N more joining soon"). */
   joiningSoon: number;
   /** The seeker asked to be told when someone verified joins this company. */
@@ -57,7 +61,7 @@ export async function getMatchesForSeeker(seekerId: string) {
       .limit(100),
     supabase
       .from("users")
-      .select("id, company, work_email_verified_at, employment_status")
+      .select("id, company, full_name, job_title, work_email_verified_at, employment_status")
       .not("company", "is", null)
       .eq("is_active", true)
       .eq("is_blocked", false)
@@ -83,14 +87,24 @@ export async function getMatchesForSeeker(seekerId: string) {
   // Unverified members are counted separately ("joining soon"). Between-jobs members are never givers.
   const insiderIdsByCompany = new Map<string, string[]>();
   const joiningByCompany = new Map<string, number>();
+  const unverifiedByCompany = new Map<string, MatchPerson[]>();
+  const personOf = (u: { id: unknown; full_name?: unknown; job_title?: unknown }, verified: boolean): MatchPerson => ({
+    id: u.id as string,
+    name: ((u.full_name as string | null) ?? "").trim() || "ProxNet member",
+    title: ((u.job_title as string | null) ?? "").trim() || null,
+    verified,
+  });
+  const verifiedPeople = new Map<string, MatchPerson[]>();
   for (const u of insiders ?? []) {
     if (u.employment_status === "between_jobs" || excluded.has(u.id as string)) continue;
     const key = normalizeCompany(u.company);
     if (!key) continue;
     if (isWorkEmailFresh(u.work_email_verified_at)) {
       insiderIdsByCompany.set(key, [...(insiderIdsByCompany.get(key) ?? []), u.id as string]);
+      verifiedPeople.set(key, [...(verifiedPeople.get(key) ?? []), personOf(u, true)]);
     } else {
       joiningByCompany.set(key, (joiningByCompany.get(key) ?? 0) + 1);
+      unverifiedByCompany.set(key, [...(unverifiedByCompany.get(key) ?? []), personOf(u, false)]);
     }
   }
 
@@ -101,10 +115,11 @@ export async function getMatchesForSeeker(seekerId: string) {
     .limit(500);
   const interestKeys = new Set((interestRows ?? []).map((r) => r.company_key as string));
 
-  // Roles need a verified insider now, or unverified members who are joining (so the seeker can ask to be told).
+  // Every recent role is listed, so the feed is never empty. Roles with a verified insider come first;
+  // the rest show who is joining and offer "Notify me".
   const jobs = (jobRows ?? []).filter((j) => {
     const key = normalizeCompany(j.company);
-    return key && key !== seekerCompany && !inProgressCompanies.has(key) && (insiderIdsByCompany.get(key)?.length ?? 0) > 0;
+    return key && key !== seekerCompany && !inProgressCompanies.has(key);
   });
 
   // Fill missing role embeddings (cached on the job row) when the seeker has a resume to score against.
@@ -150,6 +165,7 @@ export async function getMatchesForSeeker(seekerId: string) {
       postedAt: (j.posted_at as string | null) ?? null,
       fit: seekerEmbedding ? fitForCandidate(roleEmbeddings.get(j.id as string) ?? null, seekerEmbedding) : null,
       insiderCount: ids.length,
+      people: [...(verifiedPeople.get(key) ?? []), ...(unverifiedByCompany.get(key) ?? [])].slice(0, 3),
       replyTime: replyTimeLabel(median),
       domain: domainByKey.get(key) ?? null,
       joiningSoon: joiningByCompany.get(key) ?? 0,
@@ -160,7 +176,7 @@ export async function getMatchesForSeeker(seekerId: string) {
   // Ranked by fit when scored; otherwise newest first. Below the fit minimum is hidden.
   const matches = scored
     .filter((m) => m.fit === null || m.fit >= MIN_FIT_PERCENT)
-    .sort((a, b) => (b.fit ?? -1) - (a.fit ?? -1) || (b.postedAt ?? "").localeCompare(a.postedAt ?? ""))
+    .sort((a, b) => Number(b.insiderCount > 0) - Number(a.insiderCount > 0) || (b.fit ?? -1) - (a.fit ?? -1) || (b.postedAt ?? "").localeCompare(a.postedAt ?? ""))
     .slice(0, MATCH_LIMIT);
 
   return { hasResume, rankingAvailable: seekerEmbedding !== null, matches, inProgress };
