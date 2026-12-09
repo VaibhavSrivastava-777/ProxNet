@@ -18,6 +18,7 @@ export function StoryViewer({ story, shareUrl }: { story: Story; shareUrl: strin
   const [paused, setPaused] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [igNote, setIgNote] = useState<string | null>(null);
   const [caps, setCaps] = useState<{ link: boolean; files: boolean }>({ link: false, files: false });
   const [files, setFiles] = useState<File[] | null>(null);
   const pressedAt = useRef(0);
@@ -64,6 +65,36 @@ export function StoryViewer({ story, shareUrl }: { story: Story; shareUrl: strin
         .then(setFiles)
         .catch(() => setFiles(null));
     }
+  };
+  // Instagram has no web share link like wa.me. On a phone we try its own share screen (an undocumented
+  // link that Instagram may change); if the app does not open, the message is copied and the device share
+  // sheet (or a note) takes over, so the person can still pick Instagram.
+  const shareInstagram = async () => {
+    setIgNote(null);
+    try {
+      await navigator.clipboard.writeText(message);
+      setCopied(true);
+    } catch {
+      // Clipboard unavailable.
+    }
+    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (!mobile) {
+      setIgNote("Link copied. Open Instagram and paste it in a message.");
+      window.open("https://www.instagram.com/direct/inbox/", "_blank", "noopener");
+      return;
+    }
+    let left = false;
+    const onHide = () => {
+      if (document.hidden) left = true;
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.location.assign(`instagram://sharesheet?text=${encodeURIComponent(message)}`);
+    window.setTimeout(() => {
+      document.removeEventListener("visibilitychange", onHide);
+      if (left) return;
+      if (caps.link) shareLink();
+      else setIgNote("Link copied. Open Instagram and paste it in a message.");
+    }, 1500);
   };
   const shareLink = async () => {
     try {
@@ -197,6 +228,14 @@ export function StoryViewer({ story, shareUrl }: { story: Story; shareUrl: strin
               >
                 WhatsApp
               </a>
+              <button
+                type="button"
+                onClick={shareInstagram}
+                className="min-h-[48px] cursor-pointer rounded-full border-none bg-gradient-to-r from-[#F58529] via-[#DD2A7B] to-[#8134AF] px-5 text-base font-semibold text-white"
+              >
+                Instagram
+              </button>
+              {igNote && <p className="m-0 text-center text-sm text-slate-600">{igNote}</p>}
               {caps.files && (
                 <button
                   type="button"
