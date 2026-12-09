@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { getCompanyMembers, getExcludedGiverIds } from "@/lib/referrals";
 import { publicPhotoUrl } from "@/lib/photo-visibility";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getGiverSignals, replyTimeLabel, tenureLabel } from "@/lib/referral-signals";
 
 /**
  * Verified professionals at a company who can give a referral (excludes the caller, anyone
@@ -23,14 +25,23 @@ export async function GET(request: Request) {
   const eligible = members.filter((m) => !excluded.has(m.id));
   const verified = eligible.filter((m) => isWorkEmailFresh(m.work_email_verified_at));
 
+  // Person-card facts (UX review section 5, roadmap item 5): tenure and reply behaviour. No employer detail.
+  const signals = await getGiverSignals(createAdminClient(), verified.map((m) => m.id));
+
   return NextResponse.json({
-    givers: verified.map((m) => ({
-      id: m.id,
-      name: m.full_name || "Professional",
-      title: m.job_title || null,
-      photo: publicPhotoUrl(m),
-      verified: true,
-    })),
+    givers: verified.map((m) => {
+      const sig = signals.get(m.id);
+      return {
+        id: m.id,
+        name: m.full_name || "Professional",
+        title: m.job_title || null,
+        photo: publicPhotoUrl(m),
+        verified: true,
+        tenure: tenureLabel(m.current_role_started_on),
+        replyTime: replyTimeLabel(sig?.medianResponseHours ?? null),
+        responseRate: sig?.responseRate ?? null,
+      };
+    }),
     unverifiedCount: eligible.length - verified.length,
   });
 }
