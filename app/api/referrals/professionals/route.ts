@@ -4,6 +4,8 @@ import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCompanyDirectory, normalizeCompany } from "@/lib/referrals";
 import { cardSkills, cardSummary, matchesQuery, redactIdentifiers } from "@/lib/referrals-card";
+import { seekerTrustRung } from "@/lib/trust-ladder";
+import { tenureLabel } from "@/lib/referral-signals";
 
 const MAX_QUERY = 80;
 const MAX_RESULTS = 30;
@@ -38,13 +40,23 @@ export async function GET(request: Request) {
 
   const { data: people, error } = await supabase
     .from("users")
-    .select("id, company, full_name, job_title, anonymous_summary, tags")
+    .select(
+      "id, company, full_name, job_title, anonymous_summary, tags, employment_status, last_employer, current_role_started_on, notice_period, actively_looking_until, former_employee_verified_at, resume_url, resume_text"
+    )
     .eq("open_to_referrals", true)
     .eq("is_active", true)
     .eq("is_blocked", false)
     .neq("id", user.id)
     .limit(MAX_SCANNED);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  // Vouches show as a trust label, by company only (never the voucher's name).
+  const ids = (people ?? []).map((p) => p.id as string);
+  const { data: vouches } = ids.length
+    ? await supabase.from("referral_vouches").select("seeker_id, company").in("seeker_id", ids).limit(5000)
+    : { data: [] as { seeker_id: string; company: string }[] };
+  const voucherCompany = new Map<string, string>();
+  for (const v of vouches ?? []) if (!voucherCompany.has(v.seeker_id)) voucherCompany.set(v.seeker_id, v.company);
 
   // Matching runs on the redacted text, so searching an employer name finds nothing and reveals nothing.
   const companyNames = (await getCompanyDirectory()).map((c) => c.name);
@@ -65,6 +77,15 @@ export async function GET(request: Request) {
       summary,
       skills: cardSkills(p.tags),
       fit: null,
+      trust: seekerTrustRung({
+        hasResume: !!(p.resume_url || p.resume_text?.trim()),
+        hasLastEmployer: !!p.last_employer?.trim(),
+        voucherCompany: voucherCompany.get(p.id as string) ?? null,
+        formerEmployeeVerified: !!p.former_employee_verified_at,
+      }),
+      tenure: tenureLabel(p.current_role_started_on),
+      noticePeriod: p.notice_period ?? null,
+      activelyLooking: !!p.actively_looking_until && Date.parse(p.actively_looking_until) > Date.now(),
     }));
 
   return NextResponse.json({ results });

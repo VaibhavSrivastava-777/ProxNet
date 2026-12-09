@@ -16,7 +16,27 @@ import { ReferralSearch } from "@/components/referrals/ReferralSearch";
 const MAX_ROLE_TEXT = 4000;
 
 type Company = { key: string; name: string; count: number; verifiedCount: number; logoUrl: string | null };
-type Giver = { id: string; name: string; title: string | null; photo: string | null; verified: boolean };
+type Giver = {
+  id: string;
+  name: string;
+  title: string | null;
+  photo: string | null;
+  verified: boolean;
+  tenure?: string | null;
+  replyTime?: string | null;
+  responseRate?: number | null;
+};
+type PersonResult = {
+  id: string;
+  headline: string;
+  summary: string | null;
+  skills?: string[];
+  trust?: { rung: number; label: string };
+  tenure?: string | null;
+  noticePeriod?: string | null;
+  activelyLooking?: boolean;
+  fit?: number | null;
+};
 type Person = {
   id: string;
   full_name: string | null;
@@ -824,6 +844,13 @@ function CompanyBrowse({
                     <VerificationBadge verified={g.verified} />
                   </div>
                   <div className="text-sm break-words">{g.title || "Professional"}</div>
+                  <PersonFacts
+                    facts={[
+                      g.tenure ? `${g.tenure} in role` : null,
+                      g.replyTime,
+                      g.responseRate !== null && g.responseRate !== undefined ? `${Math.round(g.responseRate * 100)}% answered` : null,
+                    ]}
+                  />
                 </div>
               </div>
               <button
@@ -1013,7 +1040,7 @@ function ProfileModal({
   onClose,
   onOffer,
 }: {
-  card: { headline: string; summary: string | null; skills: string[]; fit: number | null };
+  card: { headline: string; summary: string | null; skills?: string[]; fit?: number | null };
   onClose: () => void;
   onOffer?: () => void;
 }) {
@@ -1044,10 +1071,10 @@ function ProfileModal({
         ) : (
           <p className="m-0 text-sm text-[var(--color-text-tertiary)]">No summary yet.</p>
         )}
-        {card.skills.length > 0 && (
+        {(card.skills?.length ?? 0) > 0 && (
           <div className="flex flex-wrap gap-1.5">
             <span className="w-full text-xs text-[var(--color-text-tertiary)]">Top skills</span>
-            {card.skills.map((s) => (
+            {(card.skills ?? []).map((s) => (
               <span key={s} className="badge badge-neutral">{s}</span>
             ))}
           </div>
@@ -1072,10 +1099,10 @@ function ProfessionalSearch({ verified, onOffered }: { verified: boolean; onOffe
   const [offerNote, setOfferNote] = useState("");
   const [offerSending, setOfferSending] = useState(false);
   const [offerError, setOfferError] = useState<string | null>(null);
-  const [results, setResults] = useState<CandidateCard[] | null>(null);
+  const [results, setResults] = useState<PersonResult[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [viewing, setViewing] = useState<CandidateCard | null>(null);
+  const [viewing, setViewing] = useState<PersonResult | null>(null);
   const term = query.trim();
 
   useEffect(() => {
@@ -1152,9 +1179,21 @@ function ProfessionalSearch({ verified, onOffered }: { verified: boolean; onOffe
       {results !== null && term.length >= 2 && !loading && results.length === 0 && (
         <p className="text-sm text-[var(--color-text-tertiary)]">No open professionals match &quot;{term}&quot;.</p>
       )}
-      {results?.map((c) => (
+      {results?.map((c: PersonResult) => (
         <div key={c.id} className="card flex flex-col gap-2 p-4">
           <div className="text-sm font-semibold break-words">{c.headline}</div>
+          {c.trust && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="badge badge-neutral">{c.trust.label}</span>
+              {c.activelyLooking && <span className="badge badge-success">Actively looking</span>}
+            </div>
+          )}
+          <PersonFacts
+            facts={[
+              c.tenure ? `${c.tenure} in role` : null,
+              c.noticePeriod ? NOTICE_TEXT[c.noticePeriod] ?? null : null,
+            ]}
+          />
           {c.summary && <p className="m-0 line-clamp-3 text-sm text-[var(--color-text-secondary)]">{c.summary}</p>}
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" onClick={() => setViewing(c)} className="btn btn-secondary btn-sm">View profile</button>
@@ -1608,6 +1647,13 @@ function CandidateSignalsRow({
       )}
     </div>
   );
+}
+
+/** One muted line of person facts. Renders nothing when there are none. */
+function PersonFacts({ facts }: { facts: (string | null | undefined)[] }) {
+  const shown = facts.filter((f): f is string => !!f);
+  if (shown.length === 0) return null;
+  return <p className="m-0 text-xs text-[var(--color-text-secondary)]">{shown.join(" · ")}</p>;
 }
 
 /** Progress for one referral: Offered or Requested, Accepted, Submitted, Confirmed (PRD v2, E1). */
