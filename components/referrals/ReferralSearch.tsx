@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { ProfessionalList } from "@/components/referrals/ProfessionalCard";
 
 export type SearchCompany = { key: string; name: string; count: number; verifiedCount: number; domain: string | null };
 type SearchPerson = {
@@ -23,11 +24,13 @@ type Props = {
   canRequest: boolean;
   busyId: string | null;
   onRequest: (giverId: string) => Promise<unknown>;
+  canOffer: boolean;
+  onNotice: (text: string) => void;
   onOpenCompany: (company: SearchCompany) => void;
 };
 
 const MAX_COMPANIES = 10;
-const MAX_PEOPLE = 30;
+const MAX_PEOPLE = 12;
 
 // Loaded once per page session and shared across mounts, so tab switches and typing never refetch.
 let indexPromise: Promise<SearchIndex> | null = null;
@@ -47,15 +50,6 @@ function loadIndex(): Promise<SearchIndex> {
   return indexPromise;
 }
 
-function VerifiedTick() {
-  return (
-    <svg role="img" aria-label="Verified" viewBox="0 0 20 20" width="16" height="16" className="shrink-0">
-      <circle cx="10" cy="10" r="10" fill="#16a34a" />
-      <path d="M6 10.5l2.5 2.5L14 7.5" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 /** Search box for companies (by name) and professionals (by designation). Filters in memory. */
 export function ReferralSearch({
   query,
@@ -66,6 +60,8 @@ export function ReferralSearch({
   canRequest,
   busyId,
   onRequest,
+  canOffer,
+  onNotice,
   onOpenCompany,
 }: Props) {
   const [index, setIndex] = useState<SearchIndex | null>(null);
@@ -153,38 +149,16 @@ export function ReferralSearch({
           {results.people.length > 0 && (
             <div className="flex flex-col gap-2">
               <div className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-secondary)]">Professionals</div>
-              <ul className="flex flex-col list-none p-0 m-0 overflow-hidden rounded-[var(--radius-lg)] bg-[var(--color-surface)] shadow-[var(--shadow-card)] divide-y divide-[var(--color-border-light)]">
-                {results.people.map((p) => {
-                  const cannotAfford = creditsOn && balance < 1;
-                  const disabled = !canRequest || !p.verified || cannotAfford || busyId === p.id;
-                  return (
-                    <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-semibold break-words">{p.name}</span>
-                          {p.verified && <VerifiedTick />}
-                        </div>
-                        <div className="text-sm text-[var(--color-text)] break-words">{p.title || "Professional"}</div>
-                        <div className="text-xs text-[var(--color-text-secondary)] break-words">{p.company}</div>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => onRequest(p.id)}
-                        className="btn btn-primary btn-sm shrink-0"
-                      >
-                        {busyId === p.id
-                          ? "Sending…"
-                          : !p.verified
-                            ? "Not verified"
-                            : cannotAfford
-                              ? "Need 1 credit"
-                              : "Request"}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+              <ProfessionalList
+                people={results.people.map((p) => ({ id: p.id, name: p.name, title: p.title, company: p.company, photo: p.photo, verified: p.verified }))}
+                balance={balance}
+                creditsOn={creditsOn}
+                canRequest={canRequest}
+                canOffer={canOffer}
+                busyId={busyId}
+                onRequest={onRequest}
+                onNotice={onNotice}
+              />
             </div>
           )}
         </div>

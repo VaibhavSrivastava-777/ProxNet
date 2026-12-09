@@ -1,46 +1,89 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { OfferSheet } from "@/components/referrals/OfferSheet";
 import { Avatar, FooterChip, PillButton, Tick } from "@/components/referrals/ui";
 
-export type ProfessionalCardData = {
+export type Pro = {
   id: string;
   name: string;
   title: string | null;
+  company: string;
   photo: string | null;
   verified: boolean;
-  summary?: string | null;
-  skills?: string[];
   tenure?: string | null;
   replyTime?: string | null;
   responseRate?: number | null;
 };
+type Details = { summary: string | null; tags: string[]; strengths: string[] };
 
-/**
- * A named professional at a company: who they are, a short summary, what they are strong at, and both actions.
- * Strengths come from their own profile (skills, time in role, how they respond), not from a comparison.
- */
-export function ProfessionalCard({
+/** Loads summary, tags and resume-based strengths for these people (12 per request). `undefined` while loading. */
+function useDetails(ids: string[]): Record<string, Details | undefined> {
+  const key = ids.join(",");
+  const [state, setState] = useState<{ key: string; data: Record<string, Details> } | null>(null);
+  useEffect(() => {
+    if (ids.length === 0) return;
+    let cancelled = false;
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += 12) chunks.push(ids.slice(i, i + 12));
+    Promise.all(
+      chunks.map((c) =>
+        fetch("/api/referrals/professionals/details", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userIds: c }),
+        })
+          .then((r) => (r.ok ? r.json() : { details: {} }))
+          .then((j) => (j.details ?? {}) as Record<string, Details>)
+          .catch(() => ({}) as Record<string, Details>)
+      )
+    ).then((parts) => {
+      if (!cancelled) setState({ key, data: Object.assign({}, ...parts) });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return state && state.key === key ? state.data : {};
+}
+
+function Summary({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 160;
+  return (
+    <div>
+      <p className={`m-0 text-sm whitespace-pre-line ${open || !long ? "" : "line-clamp-3"}`}>{text}</p>
+      {long && (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="min-h-[32px] cursor-pointer border-none bg-transparent p-0 text-sm font-semibold text-[var(--color-primary)]"
+        >
+          {open ? "Show less" : "Show more"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ProfessionalCard({
   p,
-  company,
+  details,
   requestLabel,
   requestDisabled,
   onRequest,
   offerDisabled,
   onOffer,
 }: {
-  p: ProfessionalCardData;
-  company: string;
+  p: Pro;
+  details: Details | undefined;
   requestLabel: string;
   requestDisabled: boolean;
   onRequest: () => void;
   offerDisabled: boolean;
   onOffer: () => void;
 }) {
-  const strengths = [
-    ...(p.skills ?? []).slice(0, 4),
-    p.tenure ? `${p.tenure} in role` : null,
-    p.responseRate !== null && p.responseRate !== undefined ? `${Math.round(p.responseRate * 100)}% answered` : null,
-  ].filter((x): x is string => !!x);
   return (
     <article className="card flex flex-col gap-3 p-4">
       <div className="flex items-start gap-3">
@@ -50,25 +93,142 @@ export function ProfessionalCard({
             <span className="break-words">{p.name}</span>
             {p.verified && <Tick />}
           </p>
-          <p className="m-0 text-sm text-[var(--color-text-secondary)] break-words">{[p.title, company].filter(Boolean).join(" · ")}</p>
+          <p className="m-0 text-sm text-[var(--color-text-secondary)] break-words">{[p.title, p.company].filter(Boolean).join(" · ")}</p>
+          {p.tenure && <p className="m-0 text-xs text-[var(--color-text-tertiary)]">{p.tenure} in role</p>}
         </div>
       </div>
-      {p.summary && <p className="m-0 line-clamp-3 text-sm">{p.summary}</p>}
-      {strengths.length > 0 && (
-        <div>
-          <p className="m-0 mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">Strengths</p>
-          <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
-            {strengths.map((s) => (
-              <li key={s} className="rounded-full bg-[var(--color-lilac-subtle)] px-2.5 py-1 text-xs font-medium">{s}</li>
-            ))}
-          </ul>
+
+      {details === undefined ? (
+        <div className="flex flex-col gap-1.5" aria-busy="true" aria-label="Loading profile">
+          <div className="h-3 w-full animate-pulse rounded bg-[var(--color-surface-hover)]" />
+          <div className="h-3 w-2/3 animate-pulse rounded bg-[var(--color-surface-hover)]" />
         </div>
+      ) : (
+        <>
+          {details.summary && <Summary text={details.summary} />}
+          {details.strengths.length > 0 && (
+            <div>
+              <p className="m-0 mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">Strengths</p>
+              <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm">
+                {details.strengths.map((s) => (
+                  <li key={s} className="flex gap-2">
+                    <span aria-hidden="true" className="text-[var(--color-success)]">✓</span>
+                    <span>{s}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {details.tags.length > 0 && (
+            <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+              {details.tags.map((t) => (
+                <li key={t} className="rounded-full border border-[var(--color-border)] px-2.5 py-0.5 text-xs text-[var(--color-text-secondary)]">{t}</li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
+
       {p.replyTime && <FooterChip tone="muted">{p.replyTime}</FooterChip>}
       <div className="flex gap-2">
         <PillButton disabled={requestDisabled} onClick={onRequest} className="flex-1">{requestLabel}</PillButton>
         <PillButton variant="outline" disabled={offerDisabled} onClick={onOffer} className="flex-1">Offer referral</PillButton>
       </div>
     </article>
+  );
+}
+
+/**
+ * Named professionals with a summary, resume-based strengths, tags, and both actions
+ * (Request referral, Offer referral). Used by the company page and by search.
+ */
+export function ProfessionalList({
+  people,
+  balance,
+  creditsOn,
+  canRequest,
+  canOffer,
+  busyId,
+  onRequest,
+  onNotice,
+}: {
+  people: Pro[];
+  balance: number;
+  creditsOn: boolean;
+  canRequest: boolean;
+  canOffer: boolean;
+  busyId: string | null;
+  onRequest: (id: string) => Promise<unknown>;
+  onNotice: (text: string) => void;
+}) {
+  const details = useDetails(people.map((p) => p.id));
+  const [offerFor, setOfferFor] = useState<Pro | null>(null);
+  const [role, setRole] = useState("");
+  const [note, setNote] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const send = async () => {
+    if (!offerFor) return;
+    setSending(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/referrals/offers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ candidateId: offerFor.id, roleTitle: role.trim(), note }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Could not send the offer.");
+      setOfferFor(null);
+      onNotice("Offer sent. They can accept or decline.");
+    } catch (err: unknown) {
+      setError((err instanceof Error && err.message) || "Could not send the offer.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <>
+      <ul className="m-0 flex list-none flex-col gap-3 p-0">
+        {people.map((p) => {
+          const cannotAfford = creditsOn && balance < 1;
+          return (
+            <li key={p.id}>
+              <ProfessionalCard
+                p={p}
+                details={details[p.id]}
+                requestDisabled={!p.verified || !canRequest || cannotAfford || busyId === p.id}
+                requestLabel={
+                  busyId === p.id ? "Sending…" : !p.verified ? "Not verified yet" : !canRequest ? "Verify to request" : cannotAfford ? "Need 1 credit" : "Request referral"
+                }
+                onRequest={() => onRequest(p.id)}
+                offerDisabled={!canOffer}
+                onOffer={() => {
+                  setOfferFor(p);
+                  setRole("");
+                  setNote("");
+                  setError(null);
+                }}
+              />
+            </li>
+          );
+        })}
+      </ul>
+      {offerFor && (
+        <OfferSheet
+          title="Offer referral"
+          subtitle={`${offerFor.name} · ${offerFor.company}`}
+          roleInput={{ value: role, onChange: setRole, placeholder: "Role you are hiring for" }}
+          note={note}
+          onNoteChange={setNote}
+          error={error}
+          sending={sending}
+          onCancel={() => setOfferFor(null)}
+          onSend={send}
+        />
+      )}
+    </>
   );
 }

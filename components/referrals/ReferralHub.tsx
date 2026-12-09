@@ -1,7 +1,7 @@
 "use client";
 
 import { ReferralDetailsPrompt } from "@/components/referrals/ReferralDetailsPrompt";
-import { ProfessionalCard } from "@/components/referrals/ProfessionalCard";
+import { ProfessionalList } from "@/components/referrals/ProfessionalCard";
 import { GiverQueue } from "@/components/referrals/GiverQueue";
 import { CompanyTile } from "@/components/referrals/ui";
 import { MatchesFeed } from "@/components/referrals/MatchesFeed";
@@ -586,6 +586,8 @@ function FindReferral(props: FindProps) {
             canRequest={props.canRequest}
             busyId={props.busyId}
             onRequest={props.onRequest}
+            canOffer={props.canOffer}
+            onNotice={props.onNotice}
             onOpenCompany={(c) => {
               setQuery("");
               props.onSelect(c);
@@ -637,31 +639,6 @@ function CompanyBrowse({
   onNotice: (text: string) => void;
 }) {
   const setSelected = onSelect;
-  const [offerFor, setOfferFor] = useState<Giver | null>(null);
-  const [offerRole, setOfferRole] = useState("");
-  const [offerNote, setOfferNote] = useState("");
-  const [offerSending, setOfferSending] = useState(false);
-  const [offerError, setOfferError] = useState<string | null>(null);
-  const sendOffer = async () => {
-    if (!offerFor) return;
-    setOfferSending(true);
-    setOfferError(null);
-    try {
-      const res = await fetch("/api/referrals/offers", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ candidateId: offerFor.id, roleTitle: offerRole.trim(), note: offerNote }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || "Could not send the offer.");
-      setOfferFor(null);
-      onNotice("Offer sent. They can accept or decline.");
-    } catch (err: unknown) {
-      setOfferError((err instanceof Error && err.message) || "Could not send the offer.");
-    } finally {
-      setOfferSending(false);
-    }
-  };
   const [givers, setGivers] = useState<Giver[] | null>(null);
   const [joiningSoon, setJoiningSoon] = useState(0);
   const visibleGivers = (givers ?? []).filter((g) => !verifiedOnly || g.verified);
@@ -750,44 +727,16 @@ function CompanyBrowse({
         <p className="text-sm text-[var(--color-text-secondary)]">No verified professionals at {selected.name} yet.</p>
       )}
 
-      <ul className="m-0 flex list-none flex-col gap-3 p-0">
-        {visibleGivers.map((g) => {
-          const cannotAfford = creditsOn && balance < 1;
-          return (
-            <li key={g.id}>
-              <ProfessionalCard
-                p={g}
-                company={selected.name}
-                requestDisabled={!g.verified || !canRequest || cannotAfford || busyId === g.id}
-                requestLabel={
-                  busyId === g.id ? "Sending…" : !g.verified ? "Not verified yet" : !canRequest ? "Verify to request" : cannotAfford ? "Need 1 credit" : "Request referral"
-                }
-                onRequest={() => onRequest(g.id)}
-                offerDisabled={!canOffer}
-                onOffer={() => {
-                  setOfferFor(g);
-                  setOfferRole("");
-                  setOfferNote("");
-                  setOfferError(null);
-                }}
-              />
-            </li>
-          );
-        })}
-      </ul>
-      {offerFor && (
-        <OfferSheet
-          title="Offer referral"
-          subtitle={`${offerFor.name} · ${selected.name}`}
-          roleInput={{ value: offerRole, onChange: setOfferRole, placeholder: "Role you are hiring for" }}
-          note={offerNote}
-          onNoteChange={setOfferNote}
-          error={offerError}
-          sending={offerSending}
-          onCancel={() => setOfferFor(null)}
-          onSend={sendOffer}
-        />
-      )}
+      <ProfessionalList
+        people={visibleGivers.map((g) => ({ ...g, company: selected.name }))}
+        balance={balance}
+        creditsOn={creditsOn}
+        canRequest={canRequest}
+        canOffer={canOffer}
+        busyId={busyId}
+        onRequest={onRequest}
+        onNotice={onNotice}
+      />
       {givers !== null && joiningSoon > 0 && (
         <p className="m-0 text-xs text-[var(--color-text-tertiary)]">
           {joiningSoon} more {joiningSoon === 1 ? "person" : "people"} from {selected.name} {joiningSoon === 1 ? "is" : "are"} joining soon.
