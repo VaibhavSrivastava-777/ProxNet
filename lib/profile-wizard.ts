@@ -1,3 +1,4 @@
+import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import type { User } from "./types";
 
 export type ProfileWizardStepId =
@@ -99,7 +100,7 @@ export function getMissingProfileWizardSteps(
   }
 
   // 2. Work-email verification (skippable). Confirms the company.
-  if (!user.work_email_verified_at) {
+  if (!isWorkEmailFresh(user.work_email_verified_at)) {
     missing.push("work_email");
   }
 

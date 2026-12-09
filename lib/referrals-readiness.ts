@@ -1,3 +1,5 @@
+import { isWorkEmailFresh } from "@/lib/work-email-freshness";
+
 /**
  * What a professional needs on their profile before a referral can work (summary, resume, verified company).
  * Shared by the readiness API (popup and in-app notification) and kept pure so it is easy to test.
@@ -15,7 +17,7 @@ export function referralReadinessGaps(user: {
 }): ReadinessGap[] {
   const gaps: ReadinessGap[] = [];
   if (!user.job_title?.trim()) gaps.push({ key: "role", label: "Your current role" });
-  if (!user.work_email_verified_at) gaps.push({ key: "company", label: "A verified work email (confirms your company)" });
+  if (!isWorkEmailFresh(user.work_email_verified_at)) gaps.push({ key: "company", label: "A verified work email (confirms your company)" });
   if (!(user.professional_bio?.trim() || user.about?.trim())) {
     gaps.push({ key: "summary", label: "A professional summary (About or bio)" });
   }

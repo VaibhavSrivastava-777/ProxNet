@@ -1,3 +1,4 @@
+import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -79,7 +80,7 @@ export async function POST(request: Request) {
   }
 
   const members = await getCompanyMembers(company, user.id);
-  const insiderCount = members.filter((m) => !!m.work_email_verified_at).length;
+  const insiderCount = members.filter((m) => isWorkEmailFresh(m.work_email_verified_at)).length;
 
   const { error: insertErr } = await supabase.from("job_analyses").insert({
     user_id: user.id,

@@ -1,3 +1,4 @@
+import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { connection } from "next/server";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
@@ -63,7 +64,7 @@ export async function GET() {
 
   return NextResponse.json({
     balance: me?.wallet ?? 0,
-    verified: !!me?.work_email_verified_at,
+    verified: isWorkEmailFresh(me?.work_email_verified_at),
     creditCost: REFERRAL_CREDIT_COST,
     asSeeker: (asSeeker ?? []).map(withPeople),
     asGiver: (asGiver ?? []).map(withPeople),
@@ -103,7 +104,7 @@ export async function POST(request: Request) {
     .select("id, full_name, company, is_active, is_blocked, work_email_verified_at")
     .eq("id", giverId)
     .maybeSingle();
-  if (!giver || !giver.company || !giver.is_active || giver.is_blocked || !giver.work_email_verified_at) {
+  if (!giver || !giver.company || !giver.is_active || giver.is_blocked || !isWorkEmailFresh(giver.work_email_verified_at)) {
     return NextResponse.json({ error: "This professional is not available" }, { status: 404 });
   }
 

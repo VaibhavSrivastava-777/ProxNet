@@ -1,5 +1,7 @@
 "use client";
 
+import { isWorkEmailFresh } from "@/lib/work-email-freshness";
+
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -864,7 +866,7 @@ function RequestList({
                   <span className="font-semibold break-words">
                     {role === "giver" ? `${otherName} wants a referral` : `Referral from ${otherName}`}
                   </span>
-                  <VerificationBadge verified={!!other?.work_email_verified_at} />
+                  <VerificationBadge verified={isWorkEmailFresh(other?.work_email_verified_at)} />
                 </div>
                 {other?.job_title && (
                   <div className="text-xs text-[var(--color-text-secondary)] break-words">{other.job_title}</div>

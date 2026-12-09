@@ -7,9 +7,12 @@
  *   3. The account is verified. If the domain is already known, the company is set from it.
  *   4. If the domain is new, the professional names the company once (after verification).
  *      The company is then locked: it can't be changed from the profile.
+ *   5. Verification lapses after WORK_EMAIL_REVERIFY_DAYS. A lapsed professional re-verifies
+ *      with the same domain, or marks that they have left (which clears the verification and company).
  */
 import { createHmac, randomInt, timingSafeEqual } from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 
 export const CODE_TTL_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
@@ -84,13 +87,21 @@ export async function requestWorkEmailCode(userId: string, rawEmail: unknown): P
 
   const { data: user } = await supabase
     .from("users")
-    .select("work_email_verified_at")
+    .select("work_email_verified_at, work_email_domain")
     .eq("id", userId)
     .single();
   if (!user) return { ok: false, status: 404, error: "Account not found." };
-  // Verification is one-time. The company it sets is locked, so it can't be re-verified.
-  if (user.work_email_verified_at) {
+  if (isWorkEmailFresh(user.work_email_verified_at)) {
     return { ok: false, status: 409, error: "Your work email is already verified." };
+  }
+  // A lapsed verification can only be renewed on the same domain. The company is locked,
+  // so a different employer has to start from "I've left".
+  if (user.work_email_verified_at && parsed.domain !== (user.work_email_domain ?? "").toLowerCase()) {
+    return {
+      ok: false,
+      status: 409,
+      error: "Your verification has lapsed. Re-verify with the same company email, or mark that you've left first.",
+    };
   }
 
   // Rate limits: per account and per address.
@@ -206,13 +217,17 @@ export async function confirmWorkEmailCode(
     .ilike("domain", domain)
     .maybeSingle();
 
+  // The company is locked once set. A renewed verification keeps the existing company.
+  const { data: current } = await supabase.from("users").select("company").eq("id", userId).single();
+  const hasCompany = !!current?.company?.trim();
+
   const { error: userErr } = await supabase
     .from("users")
     .update({
       work_email: otp.email,
       work_email_domain: domain,
       work_email_verified_at: new Date().toISOString(),
-      ...(byDomain ? { company: byDomain.name } : {}),
+      ...(byDomain && !hasCompany ? { company: byDomain.name } : {}),
     })
     .eq("id", userId);
   if (userErr) {
@@ -223,8 +238,8 @@ export async function confirmWorkEmailCode(
   return {
     ok: true,
     domain,
-    company: byDomain?.name ?? null,
-    needsCompany: !byDomain,
+    company: byDomain?.name ?? current?.company?.trim() ?? null,
+    needsCompany: !byDomain && !hasCompany,
   };
 }
 
@@ -244,7 +259,7 @@ export async function setVerifiedCompany(userId: string, rawName: unknown): Prom
     .select("company, work_email_domain, work_email_verified_at")
     .eq("id", userId)
     .single();
-  if (!user?.work_email_verified_at || !user.work_email_domain) {
+  if (!user || !isWorkEmailFresh(user.work_email_verified_at) || !user?.work_email_domain) {
     return { ok: false, status: 403, error: "Verify your work email first." };
   }
   if (user.company && user.company.trim()) {
@@ -299,15 +314,41 @@ export async function getVerificationStatus(userId: string) {
     .select("work_email, work_email_domain, work_email_verified_at, company")
     .eq("id", userId)
     .single();
-  const verified = !!data?.work_email_verified_at;
+  const verified = isWorkEmailFresh(data?.work_email_verified_at);
+  // A past verification that has aged out. The professional can renew it or mark that they left.
+  const lapsed = !verified && !!data?.work_email_verified_at;
+  const known = verified || lapsed;
   const company = data?.company?.trim() || null;
   return {
     verified,
-    workEmail: verified ? maskEmail(data?.work_email ?? "") : null,
-    domain: verified ? data?.work_email_domain ?? null : null,
-    company: verified ? company : null,
+    lapsed,
+    workEmail: known ? maskEmail(data?.work_email ?? "") : null,
+    domain: known ? data?.work_email_domain ?? null : null,
+    company: known ? company : null,
     needsCompany: verified && !company,
   };
+}
+
+/**
+ * The professional has left the company. Clears the verification and the locked company
+ * so a new employer can be verified. The account itself is kept.
+ */
+export async function markWorkEmailLeft(userId: string): Promise<Result> {
+  const supabase = createAdminClient();
+  const { data: user } = await supabase
+    .from("users")
+    .select("work_email_verified_at")
+    .eq("id", userId)
+    .single();
+  if (!user) return { ok: false, status: 404, error: "Account not found." };
+  if (!user.work_email_verified_at) return { ok: false, status: 400, error: "You have no verified company to clear." };
+
+  const { error } = await supabase
+    .from("users")
+    .update({ work_email: null, work_email_domain: null, work_email_verified_at: null, company: null })
+    .eq("id", userId);
+  if (error) return { ok: false, status: 500, error: "Could not update your verification. Try again." };
+  return { ok: true };
 }
 
 function maskEmail(email: string): string {

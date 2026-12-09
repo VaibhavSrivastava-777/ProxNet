@@ -1,3 +1,4 @@
+import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { connection, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -54,7 +55,7 @@ export async function POST(request: Request) {
     .eq("id", user.id)
     .single();
 
-  if (!me?.work_email_verified_at) {
+  if (!me || !isWorkEmailFresh(me.work_email_verified_at)) {
     return NextResponse.json({ error: "Verify your work email to find candidates." }, { status: 403 });
   }
   const myCompany = normalizeCompany(me.company);

@@ -1,3 +1,4 @@
+import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { connection, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
     .select("full_name, company, work_email_verified_at")
     .eq("id", user.id)
     .single();
-  if (!giver?.work_email_verified_at || !normalizeCompany(giver.company)) {
+  if (!giver || !isWorkEmailFresh(giver.work_email_verified_at) || !normalizeCompany(giver.company)) {
     return NextResponse.json({ error: "Verify your work email to offer referrals." }, { status: 403 });
   }
   const giverCompany = (giver.company ?? "").trim();

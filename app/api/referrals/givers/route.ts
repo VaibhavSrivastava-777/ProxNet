@@ -1,3 +1,4 @@
+import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { getCompanyMembers, getExcludedGiverIds } from "@/lib/referrals";
@@ -20,7 +21,7 @@ export async function GET(request: Request) {
     getExcludedGiverIds(user.id),
   ]);
   const eligible = members.filter((m) => !excluded.has(m.id));
-  const verified = eligible.filter((m) => !!m.work_email_verified_at);
+  const verified = eligible.filter((m) => isWorkEmailFresh(m.work_email_verified_at));
 
   return NextResponse.json({
     givers: verified.map((m) => ({

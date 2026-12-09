@@ -1,3 +1,4 @@
+import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 /**
  * Referral requests: shared helpers.
  *
@@ -70,7 +71,7 @@ export async function getCompanyDirectory() {
   for (const u of users ?? []) {
     const key = normalizeCompany(u.company);
     if (!key) continue;
-    const verified = u.work_email_verified_at ? 1 : 0;
+    const verified = isWorkEmailFresh(u.work_email_verified_at) ? 1 : 0;
     const existing = counts.get(key);
     if (existing) {
       existing.count += 1;
@@ -80,8 +81,15 @@ export async function getCompanyDirectory() {
     }
   }
 
-  const { data: logos } = await supabase.from("companies").select("name_key, name, logo_url");
-  const logoByKey = new Map((logos ?? []).map((c) => [c.name_key as string, c.logo_url as string | null]));
+  // Logo: the stored logo, else the company's verified domain via the logo service.
+  const { data: logos } = await supabase.from("companies").select("name_key, name, logo_url, domain");
+  const logoByKey = new Map(
+    (logos ?? []).map((c) => {
+      const domain = (c.domain as string | null)?.trim().toLowerCase();
+      const fallback = domain ? `https://logos.hunter.io/${domain}` : null;
+      return [c.name_key as string, (c.logo_url as string | null) || fallback] as const;
+    })
+  );
 
   return Array.from(counts.entries())
     .map(([key, v]) => ({

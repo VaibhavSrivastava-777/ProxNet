@@ -1,3 +1,4 @@
+import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -28,7 +29,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   }
 
   const { data: me } = await supabase.from("users").select("work_email_verified_at").eq("id", user.id).single();
-  if (!me?.work_email_verified_at) {
+  if (!me || !isWorkEmailFresh(me.work_email_verified_at)) {
     return NextResponse.json({ error: "Verify your work email before accepting referral requests." }, { status: 403 });
   }
 

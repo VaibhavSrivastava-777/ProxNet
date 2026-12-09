@@ -1,5 +1,6 @@
 "use client";
 
+import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -29,7 +30,7 @@ export function ProfileView({ initialUser }: { initialUser: User }) {
   const resumeRef = useRef<HTMLInputElement>(null);
   const [uploadingResume, setUploadingResume] = useState(false);
 
-  const verified = !!user.work_email_verified_at;
+  const verified = isWorkEmailFresh(user.work_email_verified_at);
   const hasCompany = !!user.company?.trim();
   const initial = (user.full_name || "?").charAt(0).toUpperCase();
   // Derived from the user object, so a failed save leaves the switch where it was.

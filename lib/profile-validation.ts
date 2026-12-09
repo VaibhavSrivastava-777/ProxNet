@@ -1,3 +1,4 @@
+import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 /**
  * Helper to validate user profile completeness and onboarding requirements.
  */
@@ -121,7 +122,7 @@ export function getProfileCompletenessItems(user: any): CompletenessItem[] {
       key: "work_email",
       label: "Verified work email and company",
       weight: 25,
-      completed: !!user.work_email_verified_at && reqs.hasCompany,
+      completed: isWorkEmailFresh(user.work_email_verified_at) && reqs.hasCompany,
       sectionId: "section-personal",
     },
   ];
