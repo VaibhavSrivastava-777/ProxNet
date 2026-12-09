@@ -79,7 +79,17 @@ async function sendCodeEmail(to: string, code: string): Promise<boolean> {
 }
 
 /** Sends a new code to the work email. Replaces any earlier unused code. */
-export async function requestWorkEmailCode(userId: string, rawEmail: unknown): Promise<Result<{ expiresInMinutes: number }>> {
+/**
+ * "work" codes verify the current employer. "former" codes verify a past employer from an old
+ * address (UX review item 20). They never set the current company, and they are kept apart in email_otps.
+ */
+export type CodePurpose = "work" | "former";
+
+export async function requestWorkEmailCode(
+  userId: string,
+  rawEmail: unknown,
+  purpose: CodePurpose = "work"
+): Promise<Result<{ expiresInMinutes: number }>> {
   const parsed = parseWorkEmail(rawEmail);
   if (!parsed.ok) return { ok: false, status: 400, error: parsed.error };
 
@@ -87,11 +97,24 @@ export async function requestWorkEmailCode(userId: string, rawEmail: unknown): P
 
   const { data: user } = await supabase
     .from("users")
-    .select("work_email_verified_at, work_email_domain")
+    .select("work_email_verified_at, work_email_domain, last_employer")
     .eq("id", userId)
     .single();
   if (!user) return { ok: false, status: 404, error: "Account not found." };
-  if (isWorkEmailFresh(user.work_email_verified_at)) {
+
+  if (purpose === "former") {
+    if (!user.last_employer?.trim()) {
+      return { ok: false, status: 400, error: "Add your last employer on the Referrals page first." };
+    }
+    const { data: employer } = await supabase
+      .from("companies")
+      .select("domain")
+      .ilike("name", user.last_employer.trim())
+      .maybeSingle();
+    if (employer?.domain && employer.domain.toLowerCase() !== parsed.domain) {
+      return { ok: false, status: 400, error: "Use an email address on your last employer's domain." };
+    }
+  } else if (isWorkEmailFresh(user.work_email_verified_at)) {
     return { ok: false, status: 409, error: "Your work email is already verified." };
   }
   // A lapsed verification can only be renewed on the same domain. The company is locked,
@@ -125,22 +148,25 @@ export async function requestWorkEmailCode(userId: string, rawEmail: unknown): P
   }
 
   // Another account already verified this address.
-  const { data: taken } = await supabase
-    .from("users")
-    .select("id")
-    .ilike("work_email", parsed.email)
-    .not("work_email_verified_at", "is", null)
-    .neq("id", userId)
-    .maybeSingle();
+  const { data: taken } = purpose === "work"
+    ? await supabase
+        .from("users")
+        .select("id")
+        .ilike("work_email", parsed.email)
+        .not("work_email_verified_at", "is", null)
+        .neq("id", userId)
+        .maybeSingle()
+    : { data: null };
   if (taken) {
     return { ok: false, status: 409, error: "This work email is already verified by another account." };
   }
 
-  // Invalidate earlier unused codes for this user.
+  // Invalidate earlier unused codes of the same purpose for this user.
   await supabase
     .from("email_otps")
     .update({ consumed_at: new Date().toISOString() })
     .eq("user_id", userId)
+    .eq("purpose", purpose)
     .is("consumed_at", null);
 
   const code = String(randomInt(100000, 1000000));
@@ -149,6 +175,7 @@ export async function requestWorkEmailCode(userId: string, rawEmail: unknown): P
     email: parsed.email,
     code_hash: hashCode(code, userId, parsed.email),
     expires_at: new Date(Date.now() + CODE_TTL_MINUTES * 60 * 1000).toISOString(),
+    purpose,
   });
   if (insertErr) return { ok: false, status: 500, error: "Could not create a code. Try again." };
 
@@ -165,7 +192,8 @@ export async function requestWorkEmailCode(userId: string, rawEmail: unknown): P
  */
 export async function confirmWorkEmailCode(
   userId: string,
-  rawCode: unknown
+  rawCode: unknown,
+  purpose: CodePurpose = "work"
 ): Promise<Result<{ domain: string; company: string | null; needsCompany: boolean }>> {
   const code = typeof rawCode === "string" ? rawCode.trim() : "";
   if (!/^\d{6}$/.test(code)) return { ok: false, status: 400, error: "Enter the 6-digit code." };
@@ -176,6 +204,7 @@ export async function confirmWorkEmailCode(
     .from("email_otps")
     .select("id, email, code_hash, attempts, expires_at")
     .eq("user_id", userId)
+    .eq("purpose", purpose)
     .is("consumed_at", null)
     .gt("expires_at", new Date().toISOString())
     .order("created_at", { ascending: false })
@@ -211,6 +240,17 @@ export async function confirmWorkEmailCode(
   if (!consumed) return { ok: false, status: 409, error: "This code was already used. Request a new one." };
 
   const domain = otp.email.split("@")[1];
+
+  if (purpose === "former") {
+    const { error: formerErr } = await supabase
+      .from("users")
+      .update({ former_employee_verified_at: new Date().toISOString(), former_employer_domain: domain })
+      .eq("id", userId);
+    if (formerErr) return { ok: false, status: 500, error: "Could not save the verification. Try again." };
+    const { data: profile } = await supabase.from("users").select("last_employer").eq("id", userId).single();
+    return { ok: true, domain, company: profile?.last_employer?.trim() || null, needsCompany: false };
+  }
+
   const { data: byDomain } = await supabase
     .from("companies")
     .select("name")

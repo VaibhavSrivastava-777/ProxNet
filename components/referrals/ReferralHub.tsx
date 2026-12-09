@@ -1,5 +1,9 @@
 "use client";
 
+import { CompanyLogo } from "@/components/referrals/CompanyLogo";
+import { MatchesFeed } from "@/components/referrals/MatchesFeed";
+import { SeekerDetails } from "@/components/referrals/SeekerDetails";
+import { PostAcceptChecklist } from "@/components/referrals/PostAcceptChecklist";
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
@@ -37,7 +41,25 @@ type Req = {
   giver: Person;
 };
 type OpenRole = { id: string; title: string; location: string | null; url: string | null };
-type CandidateCard = { id: string; headline: string; summary: string | null; skills: string[]; fit: number | null };
+type CandidateSignals = {
+  tenure: string | null;
+  noticePeriod: string | null;
+  activelyLooking: boolean;
+  replyTime: string | null;
+  responseRate: number | null;
+  lastActiveAt: string | null;
+};
+type CandidateCard = {
+  id: string;
+  headline: string;
+  summary: string | null;
+  skills: string[];
+  fit: number | null;
+  trust: { rung: number; label: string };
+  sharedHistory: boolean;
+  alreadyVouched: boolean;
+  signals: CandidateSignals;
+};
 type Hub = { balance: number; verified: boolean; creditCost: number; asSeeker: Req[]; asGiver: Req[] };
 type Tab = "find" | "candidates" | "activity";
 type ActivitySection = "for-you" | "sent";
@@ -150,7 +172,7 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
 
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
-      <header className="flex items-center justify-between gap-3">
+      <header className="flex items-center justify-between gap-3 rounded-xl bg-[var(--color-lilac-subtle)] p-4">
         <div className="min-w-0">
           <h1 className="text-h2 m-0 max-sm:text-lg">Referrals</h1>
           <p className="text-caption m-0 max-sm:hidden">
@@ -220,6 +242,19 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
           Looking for a referral for <strong className="text-[var(--color-text)]">{requestedRole}</strong> at {activeCompany.name}.
         </p>
       )}
+
+      {tab === "find" && (
+        <MatchesFeed
+          onSent={(text) => {
+            setNotice({ kind: "ok", text });
+            loadHub();
+          }}
+        />
+      )}
+
+      {tab === "find" && <SeekerDetails />}
+
+      {tab === "find" && <h2 className="text-h3 m-0 mt-2">Browse by company</h2>}
 
       {tab === "find" && (
         <FindReferral
@@ -879,6 +914,7 @@ function RequestList({
             </div>
 
             <StatusTracker status={r.status} startLabel="Requested" />
+            {role === "giver" && r.status === "accepted" && <PostAcceptChecklist status={r.status} />}
 
             {onWithdraw && WITHDRAWABLE_STATUSES.includes(r.status) && (
               <button type="button" disabled={busy} onClick={() => onWithdraw(r.id)} className="self-start text-xs font-semibold text-[var(--color-text-secondary)] underline">
@@ -937,25 +973,6 @@ function RequestList({
         );
       })}
     </ul>
-  );
-}
-
-function CompanyLogo({ name, logoUrl }: { name: string; logoUrl: string | null }) {
-  if (logoUrl) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return (
-      <img
-        src={logoUrl}
-        alt={`${name} logo`}
-        referrerPolicy="no-referrer"
-        className="h-12 w-12 rounded-lg object-contain bg-white"
-      />
-    );
-  }
-  return (
-    <span className="flex h-12 w-12 items-center justify-center rounded-lg bg-[var(--color-primary-subtle)] text-lg font-bold text-[var(--color-primary)]">
-      {name.trim().charAt(0).toUpperCase() || "?"}
-    </span>
   );
 }
 
@@ -1204,6 +1221,47 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
   const [viewing, setViewing] = useState<CandidateCard | null>(null);
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [giverCompany, setGiverCompany] = useState<string | null>(null);
+  const [vouchingId, setVouchingId] = useState<string | null>(null);
+
+  // Vouch for a seeker who shares your past employer (UX review section 11).
+  const vouch = async (seekerId: string) => {
+    setVouchingId(seekerId);
+    setError(null);
+    const res = await fetch("/api/referrals/vouch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ seekerId }),
+    });
+    const json = await res.json().catch(() => ({}));
+    setVouchingId(null);
+    if (!res.ok) return setError(json.error || "Could not save your vouch.");
+    setCandidates((list) => (list ?? []).map((c) => (c.id === seekerId ? { ...c, alreadyVouched: true } : c)));
+    onOffered("Thanks. Your vouch helps them stand out.");
+  };
+
+  // Offer the role to the top five candidates in one action (UX review item 18).
+  const sendBulk = async () => {
+    if (!candidates || !activeRole) return;
+    const ids = candidates.slice(0, 5).map((c) => c.id);
+    setSending(true);
+    setError(null);
+    const res = await fetch("/api/referrals/offers/bulk", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ candidateIds: ids, roleTitle: activeRole, note }),
+    });
+    const json = await res.json().catch(() => ({}));
+    setSending(false);
+    if (!res.ok) return setError(json.error || "Could not send the offers.");
+    const failed = new Set<string>((json.failed ?? []).map((f: { candidateId: string }) => f.candidateId));
+    setCandidates((list) => (list ?? []).filter((c) => !ids.includes(c.id) || failed.has(c.id)));
+    setBulkOpen(false);
+    setNote("");
+    const sent = json.sent ?? 0;
+    onOffered(`Sent ${sent} offer${sent === 1 ? "" : "s"}.${failed.size ? ` ${failed.size} could not be sent.` : ""}`);
+  };
 
   // Runs a candidate search. Shared by the form, the role picker and the automatic first load.
   const runSearch = useCallback(async (body: { role: string; jobId?: string; description?: string }) => {
@@ -1219,6 +1277,7 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Could not load candidates.");
       setCandidates(json.candidates ?? []);
+      setGiverCompany(json.giverCompany ?? null);
       setRanking({ available: !!json.rankingAvailable, minFit: json.minFitPercent ?? null });
       setActiveRole(json.roleTitle ?? body.role);
       setUsedDescription(!!json.usedDescription);
@@ -1399,6 +1458,22 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
         </p>
       )}
 
+      {candidates && candidates.length > 0 && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => {
+              setBulkOpen(true);
+              setNote("");
+              setError(null);
+            }}
+            className="btn btn-primary btn-sm"
+          >
+            Offer top {Math.min(5, candidates.length)}
+          </button>
+        </div>
+      )}
+
       {candidates?.map((c) => (
         <div key={c.id} className="card flex flex-col gap-2 p-4">
           <div className="flex items-start justify-between gap-3">
@@ -1415,6 +1490,12 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
             )}
           </div>
           {c.summary && <p className="m-0 line-clamp-3 text-sm text-[var(--color-text-secondary)]">{c.summary}</p>}
+          <CandidateSignalsRow
+            c={c}
+            giverCompany={giverCompany}
+            vouching={vouchingId === c.id}
+            onVouch={() => vouch(c.id)}
+          />
           {c.skills.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs text-[var(--color-text-tertiary)]">Top skills:</span>
@@ -1444,6 +1525,18 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
           </div>
         </div>
       ))}
+      {bulkOpen && candidates && (
+        <OfferSheet
+          title={`Offer to the top ${Math.min(5, candidates.length)}`}
+          subtitle={`${activeRole ?? "This role"}. Each candidate sees your note. Names stay hidden.`}
+          note={note}
+          onNoteChange={setNote}
+          error={error}
+          sending={sending}
+          onCancel={() => setBulkOpen(false)}
+          onSend={sendBulk}
+        />
+      )}
       {openId && (
         <OfferSheet
           title="Offer referral"
@@ -1468,6 +1561,50 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
             setError(null);
           }}
         />
+      )}
+    </div>
+  );
+}
+
+const NOTICE_TEXT: Record<string, string> = {
+  immediate: "Immediate joiner",
+  "15": "15 days notice",
+  "30": "30 days notice",
+  "60": "60 days notice",
+  "90": "90 days notice",
+};
+
+/** Trust rung, tenure, notice, reply signals, and the shared-history vouch (UX review sections 6, 11, item 19). */
+function CandidateSignalsRow({
+  c,
+  giverCompany,
+  vouching,
+  onVouch,
+}: {
+  c: CandidateCard;
+  giverCompany: string | null;
+  vouching: boolean;
+  onVouch: () => void;
+}) {
+  const s = c.signals;
+  const facts = [
+    s.tenure ? `${s.tenure} in role` : null,
+    s.noticePeriod ? NOTICE_TEXT[s.noticePeriod] ?? null : null,
+    s.replyTime,
+    s.responseRate !== null ? `${Math.round(s.responseRate * 100)}% of requests answered` : null,
+  ].filter(Boolean);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="badge badge-neutral">{c.trust.label}</span>
+        {s.activelyLooking && <span className="badge badge-success">Actively looking</span>}
+        {c.sharedHistory && giverCompany && <span className="badge badge-warning">You both worked at {giverCompany}</span>}
+      </div>
+      {facts.length > 0 && <p className="m-0 text-xs text-[var(--color-text-secondary)]">{facts.join(" · ")}</p>}
+      {c.sharedHistory && !c.alreadyVouched && (
+        <button type="button" onClick={onVouch} disabled={vouching} className="self-start bg-transparent border-none cursor-pointer p-0 text-xs font-semibold text-[var(--color-primary)] underline">
+          {vouching ? "Saving…" : "I worked with them"}
+        </button>
       )}
     </div>
   );

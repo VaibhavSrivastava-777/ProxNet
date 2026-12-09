@@ -3,7 +3,8 @@ import { connection } from "next/server";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { OFFER_EXPIRY_DAYS, REFERRAL_CREDIT_COST, notify } from "@/lib/referrals";
+import { OFFER_EXPIRY_DAYS, REFERRAL_CREDIT_COST, notify, OFFER_NOTE_MAX } from "@/lib/referrals";
+import { UNLABELLED_SEEKER_PENDING_CAP } from "@/lib/trust-ladder";
 
 const REQUEST_COLUMNS =
   "id, seeker_id, giver_id, company, status, thread_id, referral_link, created_at, accepted_at, posted_at, completed_at, direction, role_title, note, nudges_muted_by";
@@ -24,6 +25,14 @@ export async function GET() {
     .eq("seeker_id", user.id)
     .eq("status", "offered")
     .lt("created_at", expiryCutoff);
+
+  // Last active, for the giver signals. Written at most about once an hour per person.
+  const now = new Date();
+  await supabase
+    .from("users")
+    .update({ last_active_at: now.toISOString() })
+    .eq("id", user.id)
+    .or(`last_active_at.is.null,last_active_at.lt.${new Date(now.getTime() - 60 * 60 * 1000).toISOString()}`);
 
   const [{ data: me }, { data: asSeeker }, { data: asGiver }] = await Promise.all([
     supabase.from("users").select("wallet, work_email_verified_at").eq("id", user.id).single(),
@@ -76,9 +85,16 @@ export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { giverId } = await request.json().catch(() => ({}));
+  const body = await request.json().catch(() => ({}));
+  const giverId = body.giverId;
+  // Optional: the role the seeker is asking about, and a short message the giver sees (UX review section 5).
+  const roleTitle = typeof body.roleTitle === "string" ? body.roleTitle.trim().slice(0, 80) : "";
+  const note = typeof body.note === "string" ? body.note.trim() : "";
   if (!giverId || typeof giverId !== "string") {
     return NextResponse.json({ error: "giverId is required" }, { status: 400 });
+  }
+  if (note.length > OFFER_NOTE_MAX) {
+    return NextResponse.json({ error: `Keep your message under ${OFFER_NOTE_MAX} characters.` }, { status: 400 });
   }
   if (giverId === user.id) {
     return NextResponse.json({ error: "You cannot request a referral from yourself" }, { status: 400 });
@@ -88,7 +104,7 @@ export async function POST(request: Request) {
 
   const { data: me } = await supabase
     .from("users")
-    .select("wallet, full_name, work_email_verified_at")
+    .select("wallet, full_name, work_email_verified_at, resume_url, resume_text")
     .eq("id", user.id)
     .single();
   // Unverified professionals can request referrals. Only verified ones can accept (see accept route).
@@ -119,6 +135,26 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "You already have an open request with this professional" }, { status: 409 });
   }
 
+  // Seekers with no resume and no vouch can hold a few pending requests at a time (UX review section 11).
+  const { count: vouchCount } = await supabase
+    .from("referral_vouches")
+    .select("id", { count: "exact", head: true })
+    .eq("seeker_id", user.id);
+  const hasResume = !!(me?.resume_url || me?.resume_text?.trim());
+  if (!hasResume && (vouchCount ?? 0) === 0) {
+    const { count: pending } = await supabase
+      .from("referral_requests")
+      .select("id", { count: "exact", head: true })
+      .eq("seeker_id", user.id)
+      .eq("status", "requested");
+    if ((pending ?? 0) >= UNLABELLED_SEEKER_PENDING_CAP) {
+      return NextResponse.json(
+        { error: `Add your resume to send more than ${UNLABELLED_SEEKER_PENDING_CAP} requests at a time.` },
+        { status: 429 }
+      );
+    }
+  }
+
   // One accepted referral per company (the database also enforces this on accept).
   const { data: settled } = await supabase
     .from("referral_requests")
@@ -136,7 +172,13 @@ export async function POST(request: Request) {
 
   const { data: created, error } = await supabase
     .from("referral_requests")
-    .insert({ seeker_id: user.id, giver_id: giverId, company: giver.company.trim() })
+    .insert({
+      seeker_id: user.id,
+      giver_id: giverId,
+      company: giver.company.trim(),
+      role_title: roleTitle || null,
+      note: note || null,
+    })
     .select(REQUEST_COLUMNS)
     .single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

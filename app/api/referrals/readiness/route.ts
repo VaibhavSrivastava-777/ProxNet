@@ -17,7 +17,7 @@ export async function GET() {
   const supabase = createAdminClient();
   const { data: me, error } = await supabase
     .from("users")
-    .select("job_title, work_email_verified_at, professional_bio, about, resume_url, resume_text")
+    .select("employment_status, job_title, work_email_verified_at, professional_bio, about, resume_url, resume_text")
     .eq("id", user.id)
     .single();
   if (error || !me) return NextResponse.json({ error: "Could not load profile." }, { status: 500 });

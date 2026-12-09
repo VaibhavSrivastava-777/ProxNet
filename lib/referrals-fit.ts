@@ -55,3 +55,33 @@ export function fitForCandidate(roleEmbedding: number[] | null, candidateEmbeddi
   if (!vec) return null;
   return similarityToPercent(cosineSimilarity(roleEmbedding, vec));
 }
+
+/**
+ * Embeds several role texts in one request. Returns one entry per input, null where unavailable.
+ * Used by the Matches feed to fill the cache for jobs that do not have an embedding yet.
+ */
+export async function embedRoles(roleTexts: string[]): Promise<(number[] | null)[]> {
+  const key = process.env.OPENAI_API_KEY;
+  if (!key || roleTexts.length === 0) return roleTexts.map(() => null);
+  try {
+    const res = await fetch("https://api.openai.com/v1/embeddings", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        input: roleTexts.map((t) => `Role: ${t}`.slice(0, 8000)),
+        model: "text-embedding-3-small",
+      }),
+    });
+    if (!res.ok) return roleTexts.map(() => null);
+    const json = await res.json();
+    const rows: { index: number; embedding: number[] }[] = Array.isArray(json?.data) ? json.data : [];
+    const out: (number[] | null)[] = roleTexts.map(() => null);
+    for (const row of rows) {
+      if (typeof row.index === "number" && Array.isArray(row.embedding)) out[row.index] = row.embedding;
+    }
+    return out;
+  } catch (err) {
+    console.error("Role batch embedding failed:", err);
+    return roleTexts.map(() => null);
+  }
+}

@@ -11,6 +11,8 @@
   --color-primary-hover: #004182;
   --color-primary-light: #70B5F9;
   --color-primary-subtle: #E8F0FE;
+  /* Soft lilac wash for page headers (UX review section 7) */
+  --color-lilac-subtle: #F3EEFD;
   --color-primary-rgb: 10, 102, 194;
 
   /* Accent (teal) */
@@ -82,6 +84,7 @@
   --color-primary-hover: #9DCBFC;
   --color-primary-light: #0A66C2;
   --color-primary-subtle: #1B2838;
+  --color-lilac-subtle: #2A2440;
   --color-primary-rgb: 112, 181, 249;
 
   --color-accent: #67E8F9;
@@ -971,3 +974,19 @@ input[type="range"]::-moz-range-thumb {
 }
 
 
+
+/* ---------- Touch targets (UX review section 7): 44px minimum on touch screens ---------- */
+@media (pointer: coarse), (max-width: 640px) {
+  .btn,
+  .input,
+  select.input,
+  [role="tab"],
+  [role="radio"],
+  [role="checkbox"] {
+    min-height: 44px;
+  }
+  .btn-sm {
+    min-height: 44px;
+    padding-block: 0.5rem;
+  }
+}
