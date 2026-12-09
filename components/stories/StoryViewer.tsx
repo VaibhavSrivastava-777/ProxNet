@@ -18,6 +18,8 @@ export function StoryViewer({ story, shareUrl }: { story: Story; shareUrl: strin
   const [paused, setPaused] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [caps, setCaps] = useState<{ link: boolean; files: boolean }>({ link: false, files: false });
+  const [files, setFiles] = useState<File[] | null>(null);
   const pressedAt = useRef(0);
   const last = story.frames.length - 1;
   const frame = story.frames[index];
@@ -41,16 +43,42 @@ export function StoryViewer({ story, shareUrl }: { story: Story; shareUrl: strin
   };
 
   const message = `${story.shareText} ${shareUrl}`;
-  const share = async () => {
-    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-      try {
-        await navigator.share({ title: story.title, text: story.shareText, url: shareUrl });
-        return;
-      } catch {
-        // Cancelled or unavailable: fall through to the menu.
-      }
-    }
+
+  // Opens our own share sheet (like Hopr's): WhatsApp, share the images, share the link, copy, save.
+  // The frame images are fetched as soon as it opens, so sharing them still counts as a tap on the button.
+  const openShare = () => {
+    const link = typeof navigator !== "undefined" && typeof navigator.share === "function";
+    const canFiles = typeof navigator !== "undefined" && typeof navigator.canShare === "function"
+      ? navigator.canShare({ files: [new File([""], "x.png", { type: "image/png" })] })
+      : false;
+    setCaps({ link, files: canFiles });
     setShareOpen(true);
+    if (canFiles) {
+      Promise.all(
+        story.frames.map(async (_, i) => {
+          const res = await fetch(`/api/stories/${story.slug}/frame/${i + 1}`);
+          const blob = await res.blob();
+          return new File([blob], `proxnet-${story.slug}-${i + 1}.png`, { type: "image/png" });
+        })
+      )
+        .then(setFiles)
+        .catch(() => setFiles(null));
+    }
+  };
+  const shareLink = async () => {
+    try {
+      await navigator.share({ title: story.title, text: story.shareText, url: shareUrl });
+    } catch {
+      // Cancelled.
+    }
+  };
+  const shareImages = async () => {
+    if (!files) return;
+    try {
+      await navigator.share({ files, title: story.title, text: message });
+    } catch {
+      // Cancelled.
+    }
   };
   const copy = async () => {
     try {
@@ -91,7 +119,7 @@ export function StoryViewer({ story, shareUrl }: { story: Story; shareUrl: strin
         <div className="pointer-events-none absolute inset-x-0 top-6 z-20 flex items-center justify-between px-4">
           <span className="text-sm font-semibold text-slate-800">{story.title}</span>
           <div className="pointer-events-auto flex items-center gap-1">
-            <button type="button" onClick={share} aria-label="Share" className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border-none bg-white/70 text-slate-800">
+            <button type="button" onClick={openShare} aria-label="Share" className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border-none bg-white/70 text-slate-800">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
                 <line x1="8.6" y1="13.5" x2="15.4" y2="17.5" /><line x1="15.4" y1="6.5" x2="8.6" y2="10.5" />
@@ -147,7 +175,7 @@ export function StoryViewer({ story, shareUrl }: { story: Story; shareUrl: strin
               </Link>
               <button
                 type="button"
-                onClick={share}
+                onClick={openShare}
                 className="min-h-[44px] cursor-pointer border-none bg-transparent text-sm font-semibold text-blue-700"
               >
                 Share with a colleague
@@ -169,12 +197,33 @@ export function StoryViewer({ story, shareUrl }: { story: Story; shareUrl: strin
               >
                 WhatsApp
               </a>
-              <Link
-                href={`/how-to/${story.slug}/save`}
-                className="flex min-h-[48px] items-center justify-center rounded-full border border-slate-300 px-5 text-base font-semibold text-slate-800 no-underline"
-              >
-                Save images for Instagram
-              </Link>
+              {caps.files && (
+                <button
+                  type="button"
+                  onClick={shareImages}
+                  disabled={!files}
+                  className="min-h-[48px] cursor-pointer rounded-full border border-slate-300 bg-white px-5 text-base font-semibold text-slate-800 disabled:opacity-50"
+                >
+                  {files ? "Share images via…" : "Preparing images…"}
+                </button>
+              )}
+              {caps.link && (
+                <button
+                  type="button"
+                  onClick={shareLink}
+                  className="min-h-[48px] cursor-pointer rounded-full border border-slate-300 bg-white px-5 text-base font-semibold text-slate-800"
+                >
+                  Share link via…
+                </button>
+              )}
+              {!caps.files && (
+                <Link
+                  href={`/how-to/${story.slug}/save`}
+                  className="flex min-h-[48px] items-center justify-center rounded-full border border-slate-300 px-5 text-base font-semibold text-slate-800 no-underline"
+                >
+                  Save images
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={copy}

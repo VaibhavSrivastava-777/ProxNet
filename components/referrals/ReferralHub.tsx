@@ -199,7 +199,7 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-h2 m-0">Referrals</h1>
         <Link
-          href="/how-to/get-verified"
+          href="/how-to"
           className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--color-lilac-subtle)] px-4 text-sm font-semibold text-[var(--color-text)] no-underline"
         >
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="var(--color-primary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

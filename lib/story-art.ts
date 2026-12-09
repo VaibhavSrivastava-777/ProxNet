@@ -47,6 +47,38 @@ const SCENES: Record<StoryFrame["art"], string> = {
     ${tick(430, 190, 40)}
     <rect x="262" y="440" width="76" height="62" rx="14" fill="${BLUE}"/>
     <path d="M276 440 V420 a24 24 0 0 1 48 0 V440" stroke="${BLUE}" stroke-width="10" fill="none"/>`,
+  door: `
+    <circle cx="300" cy="300" r="250" fill="${SKY}"/>
+    <path d="M200 470 V190 a100 100 0 0 1 200 0 V470Z" fill="#FDE68A"/>
+    <path d="M200 470 V190 a100 100 0 0 1 100 -96 V470Z" fill="${BLUE}"/>
+    <circle cx="272" cy="300" r="9" fill="#FDE68A"/>
+    ${person(450, 290, "#10B981", "#1f2937")}
+    <path d="M360 480 H520" stroke="${BLUE}" stroke-width="6" stroke-linecap="round"/>`,
+  search: `
+    <circle cx="300" cy="300" r="250" fill="${SKY}"/>
+    <rect x="130" y="150" width="340" height="86" rx="24" fill="#fff" stroke="${BLUE}" stroke-width="6"/>
+    <circle cx="190" cy="193" r="20" fill="none" stroke="${BLUE}" stroke-width="7"/>
+    <path d="M205 208 L226 229" stroke="${BLUE}" stroke-width="7" stroke-linecap="round"/>
+    <rect x="248" y="183" width="150" height="20" rx="10" fill="#CBD5E1"/>
+    ${[0, 1].map((i) => `<g><rect x="130" y="${270 + i * 110}" width="340" height="90" rx="24" fill="#fff" stroke="#BFD3F5" stroke-width="4"/>
+    <circle cx="188" cy="${315 + i * 110}" r="26" fill="${SKIN}"/>
+    <rect x="232" y="${298 + i * 110}" width="130" height="16" rx="8" fill="#CBD5E1"/>
+    <rect x="232" y="${324 + i * 110}" width="90" height="12" rx="6" fill="#E2E8F0"/>
+    ${tick(430, 315 + i * 110, 22)}</g>`).join("")}`,
+  mask: `
+    <circle cx="300" cy="300" r="250" fill="${LILAC}"/>
+    <circle cx="300" cy="230" r="74" fill="#CBD5E1"/>
+    <ellipse cx="300" cy="420" rx="120" ry="92" fill="#CBD5E1"/>
+    <text x="300" y="262" font-family="sans-serif" font-size="96" font-weight="700" fill="#fff" text-anchor="middle">?</text>
+    <rect x="170" y="470" width="260" height="44" rx="22" fill="#fff" stroke="${BLUE}" stroke-width="5"/>
+    <text x="300" y="501" font-family="sans-serif" font-size="24" font-weight="700" fill="${BLUE}" text-anchor="middle">Name hidden</text>`,
+  join: `
+    <circle cx="300" cy="300" r="250" fill="${SKY}"/>
+    ${person(150, 290, "#3B82F6", "#1f2937")}
+    ${person(300, 250, "#8B5CF6", "#7c4a1e")}
+    ${person(450, 290, "#10B981", "#4b2e83")}
+    ${tick(300, 130, 40)}
+    <circle cx="500" cy="140" r="9" fill="#F59E0B"/><circle cx="100" cy="160" r="8" fill="#F59E0B"/>`,
   start: `
     <circle cx="300" cy="300" r="250" fill="${SKY}"/>
     ${person(190, 250, "#3B82F6", "#1f2937")}
