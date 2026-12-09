@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { WorkEmailVerification } from "@/components/verification/WorkEmailVerification";
 import { VerificationBadge } from "@/components/verification/VerificationBadge";
 import { ReferralSearch } from "@/components/referrals/ReferralSearch";
@@ -34,9 +35,7 @@ type Req = {
   giver: Person;
 };
 type OpenRole = { id: string; title: string; location: string | null; url: string | null };
-type PoolStats = { total: number; scored: number; unscored: number; belowMinimum: number; bestFit: number | null };
 type CandidateCard = { id: string; headline: string; summary: string | null; skills: string[]; fit: number | null };
-type NearestCard = { id: string; headline: string; fit: number | null };
 type Hub = { balance: number; verified: boolean; creditCost: number; asSeeker: Req[]; asGiver: Req[] };
 type Tab = "find" | "candidates" | "activity";
 type ActivitySection = "for-you" | "sent";
@@ -53,7 +52,7 @@ const STATUS_TEXT: Record<Req["status"], string> = {
   withdrawn: "Withdrawn.",
 };
 
-export function ReferralHub() {
+export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
   const [tab, setTab] = useState<Tab>("find");
   const [activitySection, setActivitySection] = useState<ActivitySection>("for-you");
   const [hub, setHub] = useState<Hub | null>(null);
@@ -62,8 +61,26 @@ export function ReferralHub() {
   // Lives here (not in FindReferral) so switching tabs does not reload it.
   const [companies, setCompanies] = useState<Company[] | null>(null);
   const [selectedCompany, setSelectedCompany] = useState<Company | null>(null);
-  // On by default: only verified professionals are shown in Find a referral.
-  const [verifiedOnly, setVerifiedOnly] = useState(true);
+  // Set when the user clears a company that came in via the analyzer link (?company=).
+  const [dismissedCompany, setDismissedCompany] = useState<string | null>(null);
+  // Find a referral lists verified professionals only (unverified people are counted, not offered).
+  const verifiedOnly = true;
+  // Withdraw confirmation is a sheet, not a browser dialog.
+  const [withdrawId, setWithdrawId] = useState<string | null>(null);
+
+  // Coming from the job-fit analyzer: /referrals?company=...&role=...
+  const searchParams = useSearchParams();
+  const requestedCompany = searchParams.get("company");
+  const requestedRole = searchParams.get("role");
+  const autoCompany =
+    requestedCompany && requestedCompany !== dismissedCompany && companies
+      ? companies.find((c) => c.name.toLowerCase() === requestedCompany.toLowerCase()) ?? null
+      : null;
+  const activeCompany = selectedCompany ?? autoCompany;
+  const handleSelectCompany = (c: Company | null) => {
+    if (c === null && requestedCompany) setDismissedCompany(requestedCompany);
+    setSelectedCompany(c);
+  };
 
   const loadHub = useCallback(async () => {
     const res = await fetch("/api/referrals", { cache: "no-store" });
@@ -120,10 +137,7 @@ export function ReferralHub() {
   // My own requests, plus accepted offers I received (offers still waiting for me are under For you).
   const sentToMe = (hub?.asSeeker ?? []).filter((r) => r.status !== "offered");
 
-  const withdraw = (id: string) => {
-    if (!window.confirm("Withdraw this referral? This closes it for both of you. You can request again later.")) return;
-    act(id, `/api/referrals/${id}/withdraw`, undefined, "Withdrawn.");
-  };
+  const withdraw = (id: string) => setWithdrawId(id);
   const pendingIncoming = incoming.filter((r) => r.status === "requested").length + offersForMe.length;
   // Credits are off by default (PRD v2, section 7); the copy only mentions them when the server charges.
   const creditsOn = (hub?.creditCost ?? 0) > 0;
@@ -140,7 +154,7 @@ export function ReferralHub() {
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Link href="/analyze" className="rounded-full px-3 py-1 text-sm font-semibold text-[var(--color-primary)] no-underline hover:bg-[var(--color-surface-hover)]">
+          <Link href="/analyze" className="btn btn-primary btn-sm no-underline">
             Check job fit
           </Link>
         </div>
@@ -153,6 +167,8 @@ export function ReferralHub() {
       )}
 
       <WorkEmailVerification />
+
+      {!hasResume && <ResumeBanner />}
 
       <nav
         className="sticky top-0 z-10 -mx-4 bg-[var(--color-bg)] px-4 pb-2 pt-1 sm:static sm:mx-0 sm:bg-transparent sm:p-0 sm:border-b sm:border-[var(--color-border-light)] sm:pb-2"
@@ -178,6 +194,21 @@ export function ReferralHub() {
         </div>
       </nav>
 
+      {withdrawId && (
+        <ConfirmSheet
+          title="Withdraw this referral?"
+          body="This closes it for both of you. You can request again later."
+          confirmLabel="Withdraw"
+          busy={busyId === withdrawId}
+          onCancel={() => setWithdrawId(null)}
+          onConfirm={async () => {
+            const id = withdrawId;
+            setWithdrawId(null);
+            await act(id, `/api/referrals/${id}/withdraw`, undefined, "Withdrawn.");
+          }}
+        />
+      )}
+
       {notice && (
         <div
           role="status"
@@ -191,16 +222,22 @@ export function ReferralHub() {
         </div>
       )}
 
+      {tab === "find" && requestedRole && activeCompany && (
+        <p className="m-0 text-sm text-[var(--color-text-secondary)]">
+          Looking for a referral for <strong className="text-[var(--color-text)]">{requestedRole}</strong> at {activeCompany.name}.
+        </p>
+      )}
+
       {tab === "find" && (
         <FindReferral
           balance={hub?.balance ?? 0}
+          creditsOn={creditsOn}
           canRequest={true}
           busyId={busyId}
           companies={companies}
-          selected={selectedCompany}
-          onSelect={setSelectedCompany}
+          selected={activeCompany}
+          onSelect={handleSelectCompany}
           verifiedOnly={verifiedOnly}
-          onVerifiedOnlyChange={setVerifiedOnly}
           onRequest={(giverId) =>
             act(
               giverId,
@@ -328,6 +365,120 @@ export function ReferralHub() {
   );
 }
 
+function ConfirmSheet({
+  title,
+  body,
+  confirmLabel,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center" onClick={onCancel}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirm-sheet-title"
+        onClick={(e) => e.stopPropagation()}
+        className="card flex w-full max-w-md flex-col gap-3 p-5"
+      >
+        <h2 id="confirm-sheet-title" className="text-h3 m-0">{title}</h2>
+        <p className="m-0 text-sm text-[var(--color-text-secondary)]">{body}</p>
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onCancel} disabled={busy} className="btn btn-sm">
+            Keep it
+          </button>
+          <button type="button" onClick={onConfirm} disabled={busy} className="btn btn-primary btn-sm">
+            {busy ? "Working…" : confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const RESUME_BANNER_KEY = "proxnet-resume-banner-hidden-until";
+const RESUME_BANNER_DAYS = 7;
+const bannerListeners = new Set<() => void>();
+
+function subscribeBanner(listener: () => void) {
+  bannerListeners.add(listener);
+  return () => {
+    bannerListeners.delete(listener);
+  };
+}
+function isResumeBannerHidden(): boolean {
+  try {
+    return Date.now() < Number(localStorage.getItem(RESUME_BANNER_KEY) || 0);
+  } catch {
+    return false;
+  }
+}
+function hideResumeBanner() {
+  try {
+    localStorage.setItem(RESUME_BANNER_KEY, String(Date.now() + RESUME_BANNER_DAYS * 24 * 60 * 60 * 1000));
+  } catch {
+    // Storage unavailable (private mode): the banner returns on the next visit.
+  }
+  bannerListeners.forEach((l) => l());
+}
+
+/** Shown on Referrals when no resume is on file. "Not now" hides it for 7 days. */
+function ResumeBanner() {
+  // Server render shows nothing, so the banner never flashes for people who dismissed it.
+  const hidden = useSyncExternalStore(subscribeBanner, isResumeBannerHidden, () => true);
+  if (hidden) return null;
+  return (
+    <section className="card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0">
+        <p className="m-0 font-semibold">Get discovered. Add your resume.</p>
+        <p className="m-0 text-sm text-[var(--color-text-secondary)]">
+          Professionals at companies hiring for your skills can offer you referrals. Your name stays hidden until you accept.
+        </p>
+      </div>
+      <div className="flex shrink-0 gap-2">
+        <button type="button" onClick={hideResumeBanner} className="btn btn-sm">
+          Not now
+        </button>
+        <Link href="/profile?complete=referrals" className="btn btn-primary btn-sm no-underline">
+          Upload resume
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+function Skeleton({ className }: { className: string }) {
+  return <div aria-hidden="true" className={`animate-pulse rounded-[var(--radius-lg)] bg-[var(--color-surface-hover)] ${className}`} />;
+}
+
+function SkeletonGrid() {
+  return (
+    <div role="status" aria-label="Loading companies" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
+      {Array.from({ length: 6 }).map((_, i) => (
+        <Skeleton key={i} className="h-24" />
+      ))}
+    </div>
+  );
+}
+
+function SkeletonList() {
+  return (
+    <div role="status" aria-label="Loading professionals" className="flex flex-col gap-2">
+      {[0, 1, 2].map((i) => (
+        <Skeleton key={i} className="h-16" />
+      ))}
+    </div>
+  );
+}
+
 function TabButton({
   active,
   onClick,
@@ -396,7 +547,7 @@ function SendIcon() {
 type FindProps = React.ComponentProps<typeof CompanyBrowse>;
 
 /** Search bar (companies and designations) above the company browser. */
-function FindReferral(props: FindProps & { verifiedOnly: boolean; onVerifiedOnlyChange: (v: boolean) => void }) {
+function FindReferral(props: FindProps & { verifiedOnly: boolean }) {
   const [query, setQuery] = useState("");
   const searching = query.trim().length >= 2;
   return (
@@ -408,6 +559,7 @@ function FindReferral(props: FindProps & { verifiedOnly: boolean; onVerifiedOnly
             onQueryChange={setQuery}
             verifiedOnly={props.verifiedOnly}
             balance={props.balance}
+            creditsOn={props.creditsOn}
             canRequest={props.canRequest}
             busyId={props.busyId}
             onRequest={props.onRequest}
@@ -418,38 +570,14 @@ function FindReferral(props: FindProps & { verifiedOnly: boolean; onVerifiedOnly
           />
         </div>
       </div>
-      <VerifiedToggle checked={props.verifiedOnly} onChange={props.onVerifiedOnlyChange} />
       {!searching && <CompanyBrowse {...props} />}
-    </div>
-  );
-}
-
-/** Switch that limits results to verified professionals. */
-function VerifiedToggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[var(--color-surface)] px-4 py-2.5 shadow-[var(--shadow-card)]">
-      <div className="min-w-0">
-        <div id="verified-only-label" className="text-sm font-semibold">Verified only</div>
-        <div className="text-xs text-[var(--color-text-secondary)] max-sm:hidden">
-          Hide professionals who have not verified their work email.
-        </div>
-      </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-labelledby="verified-only-label"
-        onClick={() => onChange(!checked)}
-        className={`toggle-track shrink-0 ${checked ? "active" : ""}`}
-      >
-        <span className="toggle-thumb" />
-      </button>
     </div>
   );
 }
 
 function CompanyBrowse({
   balance,
+  creditsOn,
   canRequest,
   busyId,
   companies,
@@ -459,6 +587,7 @@ function CompanyBrowse({
   verifiedOnly,
 }: {
   balance: number;
+  creditsOn: boolean;
   canRequest: boolean;
   busyId: string | null;
   companies: Company[] | null;
@@ -469,6 +598,7 @@ function CompanyBrowse({
 }) {
   const setSelected = onSelect;
   const [givers, setGivers] = useState<Giver[] | null>(null);
+  const [joiningSoon, setJoiningSoon] = useState(0);
   const visibleGivers = (givers ?? []).filter((g) => !verifiedOnly || g.verified);
 
   useEffect(() => {
@@ -476,12 +606,15 @@ function CompanyBrowse({
     setGivers(null);
     fetch(`/api/referrals/givers?company=${encodeURIComponent(selected.name)}`, { cache: "no-store" })
       .then((r) => r.json())
-      .then((j) => setGivers(j.givers ?? []))
+      .then((j) => {
+        setGivers(j.givers ?? []);
+        setJoiningSoon(j.unverifiedCount ?? 0);
+      })
       .catch(() => setGivers([]));
   }, [selected]);
 
   if (!selected) {
-    if (companies === null) return <p className="text-sm text-[var(--color-text-secondary)]">Loading companies…</p>;
+    if (companies === null) return <SkeletonGrid />;
     const visible = verifiedOnly ? companies.filter((c) => c.verifiedCount > 0) : companies;
     if (visible.length === 0) {
       return (
@@ -532,7 +665,7 @@ function CompanyBrowse({
         <h2 className="text-h3 m-0">{selected.name}</h2>
       </div>
 
-      {givers === null && <p className="text-sm text-[var(--color-text-secondary)]">Loading professionals…</p>}
+      {givers === null && <SkeletonList />}
       {givers !== null && givers.length === 0 && (
         <p className="text-sm text-[var(--color-text-secondary)]">No one from {selected.name} has joined yet.</p>
       )}
@@ -542,7 +675,7 @@ function CompanyBrowse({
 
       <ul className="flex flex-col list-none p-0 m-0 overflow-hidden rounded-[var(--radius-lg)] bg-[var(--color-surface)] shadow-[var(--shadow-card)] divide-y divide-[var(--color-border-light)]">
         {visibleGivers.map((g) => {
-          const cannotAfford = balance < 1;
+          const cannotAfford = creditsOn && balance < 1;
           return (
             <li key={g.id} className="flex items-center justify-between gap-3 px-4 py-3">
               <div className="flex items-center gap-3 min-w-0">
@@ -557,7 +690,7 @@ function CompanyBrowse({
               </div>
               <button
                 type="button"
-                disabled={!canRequest || !g.verified || cannotAfford || busyId === g.id}
+                disabled={!canRequest || cannotAfford || busyId === g.id}
                 onClick={() => onRequest(g.id)}
                 className="btn btn-primary btn-sm shrink-0"
               >
@@ -565,9 +698,7 @@ function CompanyBrowse({
                   ? "Sending…"
                   : !canRequest
                     ? "Verify to request"
-                    : !g.verified
-                      ? "Not verified yet"
-                      : cannotAfford
+                    : cannotAfford
                         ? "Need 1 credit"
                         : "Request referral"}
               </button>
@@ -575,6 +706,11 @@ function CompanyBrowse({
           );
         })}
       </ul>
+      {givers !== null && joiningSoon > 0 && (
+        <p className="m-0 text-xs text-[var(--color-text-tertiary)]">
+          {joiningSoon} more {joiningSoon === 1 ? "person" : "people"} from {selected.name} {joiningSoon === 1 ? "is" : "are"} joining soon.
+        </p>
+      )}
     </section>
   );
 }
@@ -974,8 +1110,6 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
   const [jobUrl, setJobUrl] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<CandidateCard[] | null>(null);
   const [ranking, setRanking] = useState<{ available: boolean; minFit: number | null }>({ available: false, minFit: null });
-  const [pool, setPool] = useState<PoolStats | null>(null);
-  const [nearest, setNearest] = useState<NearestCard[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -1023,8 +1157,6 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
       if (!res.ok) throw new Error(json.error || "Could not load candidates.");
       setCandidates(json.candidates ?? []);
       setRanking({ available: !!json.rankingAvailable, minFit: json.minFitPercent ?? null });
-      setPool(json.pool ?? null);
-      setNearest(json.nearest ?? []);
       setActiveRole(json.roleTitle ?? body.role);
       setUsedDescription(!!json.usedDescription);
       setJobUrl(json.jobUrl ?? null);
@@ -1147,28 +1279,9 @@ function CandidateFinder({ verified, onOffered }: { verified: boolean; onOffered
         <div className="flex flex-col gap-1 text-sm text-[var(--color-text-tertiary)]">
           <p className="m-0">
             {ranking.available && ranking.minFit
-              ? `No candidates at or above ${ranking.minFit}% fit for ${activeRole} yet.`
-              : `No candidates yet for ${activeRole}.`}
+              ? `No candidates match ${activeRole} at ${ranking.minFit}% fit yet. Check back as more people join.`
+              : `No candidates for ${activeRole} yet. Check back as more people join.`}
           </p>
-          {pool && pool.total === 0 && <p className="m-0">No one has turned on &quot;Open to referrals&quot; yet.</p>}
-          {pool && pool.total > 0 && ranking.available && (
-            <p className="m-0 text-xs">
-              {pool.total} open to referrals · {pool.scored} scored · {pool.belowMinimum} below {ranking.minFit}%
-              {pool.unscored > 0 ? ` · ${pool.unscored} without a profile embedding` : ""}
-              {pool.bestFit !== null ? ` · best match ${pool.bestFit}%` : ""}
-            </p>
-          )}
-          {ranking.available && nearest.length > 0 && (
-            <div className="mt-2 flex flex-col gap-1 text-[var(--color-text-secondary)]">
-              <p className="m-0 text-xs font-semibold">Closest matches (below {ranking.minFit}%)</p>
-              {nearest.map((n, i) => (
-                <p key={n.id} className="m-0 text-sm">
-                  Profile {i + 1} · <span className="font-semibold">{n.fit}%</span>
-                  <span className="text-xs text-[var(--color-text-tertiary)]"> · {n.headline}</span>
-                </p>
-              ))}
-            </div>
-          )}
         </div>
       )}
 
