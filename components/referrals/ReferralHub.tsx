@@ -261,6 +261,12 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
 
       {tab === "refer" && (
         <>
+          {hub && !hub.verified && (
+            <Link href="/how-to/get-verified" className="flex min-h-[44px] items-center justify-between gap-3 rounded-2xl bg-[var(--color-lilac-subtle)] px-4 py-3 text-sm font-semibold text-[var(--color-text)] no-underline">
+              <span>How verification works (4 screens)</span>
+              <span aria-hidden="true" className="text-[var(--color-primary)]">›</span>
+            </Link>
+          )}
           {hub && !hub.verified && <WorkEmailVerification />}
           {hub?.verified && (
             <>

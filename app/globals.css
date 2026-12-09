@@ -990,3 +990,9 @@ input[type="range"]::-moz-range-thumb {
     padding-block: 0.5rem;
   }
 }
+
+/* How to ProxNet stories: progress bar fill for the active frame. */
+@keyframes story-fill {
+  from { width: 0; }
+  to { width: 100%; }
+}
