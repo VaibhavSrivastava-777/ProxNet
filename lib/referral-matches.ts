@@ -3,10 +3,12 @@ import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { getExcludedGiverIds, normalizeCompany, ROLE_WINDOW_DAYS } from "@/lib/referrals";
 import { buildRoleText, embedRoles, fitForCandidate, MIN_FIT_PERCENT } from "@/lib/referrals-fit";
 import { getGiverSignals, replyTimeLabel } from "@/lib/referral-signals";
+import { escapeLike } from "@/lib/supabase/escape-like";
+import { WORK_EMAIL_REVERIFY_DAYS } from "@/lib/work-email-freshness";
 import { parseEmbedding } from "@/lib/matching/profile-similarity";
 
 export const MATCH_LIMIT = 20;
-const JOB_POOL = 80;
+const JOB_POOL = 300;
 /** Role embeddings created per request, so one page load cannot run up the embedding bill. */
 const EMBED_PER_REQUEST = 25;
 const ACTIVE_STATUSES = ["requested", "accepted", "referral_posted"];
@@ -39,7 +41,9 @@ export type InProgress = { company: string; status: string; requestId: string };
  * resume fit when a resume exists. Only roles with verified insiders are listed. Companies with an
  * active referral (in progress) and insiders the seeker declined recently are left out.
  */
-export async function getMatchesForSeeker(seekerId: string) {
+export async function getMatchesForSeeker(seekerId: string, opts: { offset?: number; limit?: number } = {}) {
+  const offset = Math.max(0, opts.offset ?? 0);
+  const limit = Math.min(MATCH_LIMIT, Math.max(1, opts.limit ?? 8));
   const supabase = createAdminClient();
 
   const { data: seeker } = await supabase
@@ -51,7 +55,7 @@ export async function getMatchesForSeeker(seekerId: string) {
   const hasResume = !!(seeker?.resume_url || seeker?.resume_text);
   const seekerEmbedding = parseEmbedding(seeker?.referral_embedding);
 
-  const [excluded, { data: activeRequests }, { data: insiders }, { data: jobRows }] = await Promise.all([
+  const [excluded, { data: activeRequests }, { data: insiders }] = await Promise.all([
     getExcludedGiverIds(seekerId),
     supabase
       .from("referral_requests")
@@ -63,17 +67,24 @@ export async function getMatchesForSeeker(seekerId: string) {
       .from("users")
       .select("id, company, full_name, job_title, work_email_verified_at, employment_status")
       .not("company", "is", null)
+      .gte("work_email_verified_at", new Date(Date.now() - WORK_EMAIL_REVERIFY_DAYS * 86400000).toISOString())
       .eq("is_active", true)
       .eq("is_blocked", false)
       .neq("id", seekerId)
-      .limit(5000),
-    supabase
-      .from("scraped_jobs")
-      .select("id, title, company, location, url, posted_at, description, role_embedding")
-      .gte("posted_at", new Date(Date.now() - ROLE_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString())
-      .order("posted_at", { ascending: false })
-      .limit(JOB_POOL),
+      .limit(2000),
   ]);
+
+  // Jobs are read only for companies that have a verified professional, so the query stays small and fast.
+  const verifiedNames = Array.from(new Set((insiders ?? []).map((u) => ((u.company as string) ?? "").trim()).filter(Boolean)));
+  const { data: jobRows } = verifiedNames.length
+    ? await supabase
+        .from("scraped_jobs")
+        .select("id, title, company, location, url, posted_at, description, role_embedding")
+        .or(verifiedNames.map((n) => `company.ilike.${escapeLike(n)}`).join(","))
+        .gte("posted_at", new Date(Date.now() - ROLE_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString())
+        .order("posted_at", { ascending: false })
+        .limit(JOB_POOL)
+    : { data: [] as Record<string, unknown>[] };
 
   // In progress: one active referral per company, so every role there is already handled.
   const inProgressCompanies = new Set((activeRequests ?? []).map((r) => normalizeCompany(r.company)));
@@ -115,11 +126,10 @@ export async function getMatchesForSeeker(seekerId: string) {
     .limit(500);
   const interestKeys = new Set((interestRows ?? []).map((r) => r.company_key as string));
 
-  // Every recent role is listed, so the feed is never empty. Roles with a verified insider come first;
-  // the rest show who is joining and offer "Notify me".
+  // Only companies with at least one verified professional, so every card has a real referral path.
   const jobs = (jobRows ?? []).filter((j) => {
-    const key = normalizeCompany(j.company);
-    return key && key !== seekerCompany && !inProgressCompanies.has(key);
+    const key = normalizeCompany(j.company as string);
+    return key && key !== seekerCompany && !inProgressCompanies.has(key) && (insiderIdsByCompany.get(key)?.length ?? 0) > 0;
   });
 
   // Fill missing role embeddings (cached on the job row) when the seeker has a resume to score against.
@@ -177,7 +187,8 @@ export async function getMatchesForSeeker(seekerId: string) {
   const matches = scored
     .filter((m) => m.fit === null || m.fit >= MIN_FIT_PERCENT)
     .sort((a, b) => Number(b.insiderCount > 0) - Number(a.insiderCount > 0) || (b.fit ?? -1) - (a.fit ?? -1) || (b.postedAt ?? "").localeCompare(a.postedAt ?? ""))
-    .slice(0, MATCH_LIMIT);
+  ;
+  const page = matches.slice(offset, offset + limit);
 
-  return { hasResume, rankingAvailable: seekerEmbedding !== null, matches, inProgress };
+  return { hasResume, rankingAvailable: seekerEmbedding !== null, matches: page, total: matches.length, hasMore: offset + limit < matches.length, inProgress };
 }

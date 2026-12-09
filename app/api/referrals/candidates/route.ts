@@ -16,7 +16,7 @@ import { escapeLike } from "@/lib/supabase/escape-like";
 import { seekerTrustRung } from "@/lib/trust-ladder";
 import { getGiverSignals, replyTimeLabel, tenureLabel } from "@/lib/referral-signals";
 
-const MAX_CANDIDATES = 50;
+const MAX_CANDIDATES = 100;
 // Candidates scored per request. Each profile embedding is 1,536 numbers, so this also bounds response work.
 const MAX_SCORED = 200;
 // Closest profiles shown when no one reaches the minimum fit.
@@ -90,7 +90,7 @@ export async function POST(request: Request) {
   const { data: people, error } = await supabase
     .from("users")
     .select(
-      "id, company, full_name, job_title, anonymous_summary, tags, referral_embedding, employment_status, last_employer, current_role_started_on, notice_period, actively_looking_until, former_employee_verified_at, resume_url, resume_text"
+      "id, company, full_name, show_name_to_verified, job_title, anonymous_summary, tags, referral_embedding, employment_status, last_employer, current_role_started_on, notice_period, actively_looking_until, former_employee_verified_at, resume_url, resume_text"
     )
     .eq("open_to_referrals", true)
     .eq("is_active", true)
@@ -136,6 +136,8 @@ export async function POST(request: Request) {
     const vouchedBy = voucherCompany.get(p.id as string) ?? null;
     return {
       id: p.id,
+      // Name and company only when the candidate chose to show them to verified professionals.
+      identity: p.show_name_to_verified ? { name: (p.full_name as string | null)?.trim() || null, company: (p.company as string | null)?.trim() || null } : null,
       headline: p.job_title || "Professional",
       summary: cardSummary(p.anonymous_summary, [p.company, p.full_name, ...companyNames]),
       skills: cardSkills(p.tags),

@@ -26,6 +26,9 @@ export type QueueOpportunity = {
   title: string;
   location: string | null;
   url: string | null;
+  /** Everyone at or above the minimum fit. Details load when the giver opens the role. */
+  matchCount: number;
+  bestFit: number | null;
   candidates: QueueCandidate[];
 };
 
@@ -95,14 +98,15 @@ export async function getReferralQueue(giverId: string, company: string) {
       .filter((p) => !offeredKeys.has(`${p.id}|${titleKey}`))
       .map((p) => ({ p, fit: fitForCandidate(roleEmb, p.referral_embedding) }))
       .filter((x) => x.fit !== null && x.fit >= MIN_FIT_PERCENT)
-      .sort((a, b) => (b.fit as number) - (a.fit as number))
-      .slice(0, TOP_PER_ROLE);
+      .sort((a, b) => (b.fit as number) - (a.fit as number));
     return {
       jobId: j.id as string,
       title: (j.title as string) ?? "",
       location: (j.location as string | null) ?? null,
       url: (j.url as string | null) ?? null,
-      candidates: ranked.map(({ p, fit }) => ({
+      matchCount: ranked.length,
+      bestFit: ranked[0]?.fit ?? null,
+      candidates: ranked.slice(0, TOP_PER_ROLE).map(({ p, fit }) => ({
         id: p.id as string,
         headline: p.job_title || "Professional",
         summary: cardSummary(p.anonymous_summary, [p.company, p.full_name, ...companyNames]),

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { getCompanyMembers, getExcludedGiverIds } from "@/lib/referrals";
 import { publicPhotoUrl } from "@/lib/photo-visibility";
+import { cardSkills } from "@/lib/referrals-card";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getGiverSignals, replyTimeLabel, tenureLabel } from "@/lib/referral-signals";
 
@@ -15,7 +16,9 @@ export async function GET(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const company = new URL(request.url).searchParams.get("company") ?? "";
+  const sp = new URL(request.url).searchParams;
+  const company = sp.get("company") ?? "";
+  const includeUnverified = sp.get("all") === "1";
   if (!company.trim()) return NextResponse.json({ error: "company is required" }, { status: 400 });
 
   const [members, excluded] = await Promise.all([
@@ -26,17 +29,19 @@ export async function GET(request: Request) {
   const verified = eligible.filter((m) => isWorkEmailFresh(m.work_email_verified_at));
 
   // Person-card facts (UX review section 5, roadmap item 5): tenure and reply behaviour. No employer detail.
-  const signals = await getGiverSignals(createAdminClient(), verified.map((m) => m.id));
+  const signals = await getGiverSignals(createAdminClient(), eligible.map((m) => m.id));
 
   return NextResponse.json({
-    givers: verified.map((m) => {
+    givers: (includeUnverified ? eligible : verified).map((m) => {
       const sig = signals.get(m.id);
       return {
         id: m.id,
         name: m.full_name || "Professional",
         title: m.job_title || null,
         photo: publicPhotoUrl(m),
-        verified: true,
+        verified: isWorkEmailFresh(m.work_email_verified_at),
+        summary: (m.anonymous_summary ?? "").trim().slice(0, 400) || null,
+        skills: cardSkills(m.tags),
         tenure: tenureLabel(m.current_role_started_on),
         replyTime: replyTimeLabel(sig?.medianResponseHours ?? null),
         responseRate: sig?.responseRate ?? null,
