@@ -199,7 +199,10 @@ export async function requestWorkEmailCode(
     expires_at: new Date(Date.now() + CODE_TTL_MINUTES * 60 * 1000).toISOString(),
     purpose,
   });
-  if (insertErr) return { ok: false, status: 500, error: "Could not create a code. Try again." };
+  if (insertErr) {
+    console.error("Work email code insert failed:", insertErr);
+    return { ok: false, status: 500, error: "Could not create a code. Try again." };
+  }
 
   const sent = await sendCodeEmail(parsed.email, code);
   if (!sent) return { ok: false, status: 502, error: "Could not send the code. Try again in a moment." };
