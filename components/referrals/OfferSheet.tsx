@@ -22,13 +22,13 @@ export function OfferSheet({
   onSend: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center" onClick={onCancel}>
+    <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/40 sm:items-center sm:p-4" onClick={onCancel}>
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="offer-sheet-title"
         onClick={(e) => e.stopPropagation()}
-        className="card flex w-full max-w-md flex-col gap-3 p-5"
+        className="card flex max-h-[92dvh] w-full max-w-md flex-col gap-3 overflow-y-auto rounded-b-none p-5 sm:rounded-b-[var(--radius-lg)]"
       >
         <div className="min-w-0">
           <h2 id="offer-sheet-title" className="text-h3 m-0">{title}</h2>
@@ -53,11 +53,11 @@ export function OfferSheet({
           aria-label="Note to candidate"
         />
         {error && <p className="m-0 text-sm text-red-600 dark:text-red-400">{error}</p>}
-        <div className="flex justify-end gap-2 pt-1">
-          <button type="button" onClick={onCancel} disabled={sending} className="btn btn-secondary btn-sm">
+        <div className="sticky bottom-0 -mx-5 -mb-5 flex justify-end gap-2 bg-[var(--color-surface)] px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3">
+          <button type="button" onClick={onCancel} disabled={sending} className="btn btn-secondary">
             Cancel
           </button>
-          <button type="button" onClick={onSend} disabled={sending} className="btn btn-primary btn-sm">
+          <button type="button" onClick={onSend} disabled={sending} className="btn btn-primary">
             {sending ? "Sending…" : "Send offer"}
           </button>
         </div>

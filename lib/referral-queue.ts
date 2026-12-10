@@ -4,6 +4,7 @@ import { normalizeCompany, ROLE_WINDOW_DAYS, getCompanyDirectory } from "@/lib/r
 import { buildRoleText, embedRoles, fitForCandidate, MIN_FIT_PERCENT } from "@/lib/referrals-fit";
 import { cardSkills, cardSummary } from "@/lib/referrals-card";
 import { tenureLabel } from "@/lib/referral-signals";
+import { OFFER_BLOCKING_STATUSES } from "@/lib/referral-offers";
 import { parseEmbedding } from "@/lib/matching/profile-similarity";
 
 const ROLE_LIMIT = 8;
@@ -57,7 +58,13 @@ export async function getReferralQueue(giverId: string, company: string) {
       .eq("is_blocked", false)
       .neq("id", giverId)
       .limit(POOL),
-    supabase.from("referral_requests").select("seeker_id, role_title").eq("giver_id", giverId).eq("status", "offered").limit(500),
+    supabase
+      .from("referral_requests")
+      .select("seeker_id, role_title")
+      .eq("giver_id", giverId)
+      .eq("direction", "giver_initiated")
+      .in("status", [...OFFER_BLOCKING_STATUSES])
+      .limit(1000),
     getCompanyDirectory(),
   ]);
 
