@@ -12,7 +12,7 @@ import {
 } from "@/lib/referrals-fit";
 import { cardSkills, cardSummary } from "@/lib/referrals-card";
 import { getCompanyDirectory } from "@/lib/referrals";
-import { escapeLike } from "@/lib/supabase/escape-like";
+import { OFFER_BLOCKING_STATUSES } from "@/lib/referral-offers";
 import { seekerTrustRung } from "@/lib/trust-ladder";
 import { getGiverSignals, replyTimeLabel, tenureLabel } from "@/lib/referral-signals";
 
@@ -99,14 +99,16 @@ export async function POST(request: Request) {
     .limit(MAX_SCORED);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  // Candidates already holding an open offer for this role from this giver are hidden.
+  // Candidates this giver already offered this role to are hidden, whether or not they replied.
   const { data: offered } = await supabase
     .from("referral_requests")
-    .select("seeker_id")
+    .select("seeker_id, role_title")
     .eq("giver_id", user.id)
-    .eq("status", "offered")
-    .ilike("role_title", escapeLike(roleKey));
-  const offeredIds = new Set((offered ?? []).map((o) => o.seeker_id as string));
+    .eq("direction", "giver_initiated")
+    .in("status", [...OFFER_BLOCKING_STATUSES]);
+  const offeredIds = new Set(
+    (offered ?? []).filter((o) => (o.role_title ?? "").trim().toLowerCase() === roleKey.trim()).map((o) => o.seeker_id as string)
+  );
 
   // Fit needs a role embedding. Without one (no key), candidates are listed unranked.
   const roleEmbedding = await embedRole(roleText);
