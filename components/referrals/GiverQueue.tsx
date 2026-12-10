@@ -153,7 +153,17 @@ function MatchesModal({
         body: JSON.stringify({ candidateId: target.id, roleTitle: role.title, note }),
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || "Could not send the offer.");
+      if (!res.ok) {
+        // Already offered (by you or a colleague): take them off the list instead of leaving a dead button.
+        if (res.status === 409) {
+          setCandidates((list) => (list ?? []).filter((c) => c.id !== target.id));
+          setTarget(null);
+          onOffered(json.error || "This candidate was already offered this role.");
+          return;
+        }
+        throw new Error(json.error || "Could not send the offer.");
+      }
+      setCandidates((list) => (list ?? []).filter((c) => c.id !== target.id));
       setSent((s) => new Set(s).add(target.id));
       setTarget(null);
       onOffered("Offer sent. They can accept or decline.");
@@ -166,13 +176,13 @@ function MatchesModal({
 
   return (
     <>
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 sm:items-center sm:p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[2000] flex items-end justify-center bg-black/50 sm:items-center sm:p-4" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label={`Matches for ${role.title}`}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[92vh] w-full max-w-lg flex-col rounded-t-3xl bg-[var(--color-bg)] sm:rounded-3xl"
+        className="flex max-h-[calc(100dvh-0.5rem)] w-full max-w-lg flex-col rounded-t-3xl bg-[var(--color-bg)] sm:rounded-3xl"
       >
         <div className="flex items-start justify-between gap-3 p-5 pb-3">
           <div className="min-w-0">
@@ -187,7 +197,7 @@ function MatchesModal({
           </button>
         </div>
 
-        <div className="flex flex-col gap-3 overflow-y-auto px-5 pb-6">
+        <div className="flex flex-col gap-3 overflow-y-auto overscroll-contain px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
           {failed && <p className="m-0 text-sm text-[var(--color-text-tertiary)]">Could not load matches. Try again.</p>}
           {!candidates && !failed && [0, 1, 2].map((i) => <div key={i} className="card h-36 animate-pulse" />)}
           {candidates?.length === 0 && <p className="m-0 text-sm text-[var(--color-text-secondary)]">No candidate reaches the minimum fit yet.</p>}

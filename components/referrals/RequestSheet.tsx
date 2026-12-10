@@ -85,13 +85,13 @@ export function RequestSheet({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center" onClick={onCancel}>
+    <div className="fixed inset-0 z-[2000] flex items-end justify-center bg-black/40 p-4 sm:items-center" onClick={onCancel}>
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="request-sheet-title"
         onClick={(e) => e.stopPropagation()}
-        className="card flex w-full max-w-md flex-col gap-3 p-5"
+        className="card flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col gap-3 overflow-y-auto p-5"
       >
         <div className="min-w-0">
           <h2 id="request-sheet-title" className="text-h3 m-0">Ask for a referral</h2>

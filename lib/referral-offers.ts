@@ -1,9 +1,43 @@
 import { normalizeCompany, notify, OFFER_DAILY_CAP, OFFER_EXPIRY_DAYS, OFFER_NOTE_MAX, OFFER_PENDING_CAP_PER_SEEKER } from "@/lib/referrals";
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { escapeLike } from "@/lib/supabase/escape-like";
 
 /** An offer in any of these states still counts: the same professional is not offered the same role again. */
 export const OFFER_BLOCKING_STATUSES = ["offered", "requested", "accepted", "referral_posted", "completed", "declined"] as const;
+
+/** Role titles compare without case, punctuation or extra spaces, so "Data Scientist (Remote)" and "data scientist remote" match. */
+export function normalizeRole(title: string | null | undefined): string {
+  return (title ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/**
+ * Who a company has already offered which role, and who already has a settled referral there.
+ * Offers count whichever colleague made them, so two professionals at one company cannot both
+ * offer the same candidate the same role. Only withdrawn or expired offers are ignored.
+ */
+export async function getCompanyOfferBlocks(company: string): Promise<{ offered: Map<string, string>; settled: Set<string> }> {
+  const supabase = createAdminClient();
+  const [{ data: offers }, { data: settledRows }] = await Promise.all([
+    supabase
+      .from("referral_requests")
+      .select("seeker_id, giver_id, role_title")
+      .eq("direction", "giver_initiated")
+      .in("status", [...OFFER_BLOCKING_STATUSES])
+      .ilike("company", escapeLike(company.trim()))
+      .limit(5000),
+    supabase
+      .from("referral_requests")
+      .select("seeker_id")
+      .in("status", ["accepted", "referral_posted", "completed"])
+      .ilike("company", escapeLike(company.trim()))
+      .limit(5000),
+  ]);
+  // Key: candidate and role. Value: the giver who made the offer.
+  const offered = new Map<string, string>();
+  for (const o of offers ?? []) offered.set(`${o.seeker_id}|${normalizeRole(o.role_title)}`, o.giver_id as string);
+  return { offered, settled: new Set((settledRows ?? []).map((r) => r.seeker_id as string)) };
+}
 
 export type OfferResult = { ok: true; id: string } | { ok: false; status: number; error: string };
 
@@ -72,17 +106,19 @@ export async function createGiverOffer(params: {
     return { ok: false, status: 429, error: "This candidate already has several pending offers. Try again later." };
   }
 
-  // One offer per giver, candidate and role, whatever happened to the earlier one (only withdrawn or expired ones can be repeated).
-  const { data: earlier } = await supabase
-    .from("referral_requests")
-    .select("id, role_title")
-    .eq("giver_id", giverId)
-    .eq("seeker_id", candidateId)
-    .eq("direction", "giver_initiated")
-    .in("status", [...OFFER_BLOCKING_STATUSES]);
-  const roleKey = roleTitle.trim().toLowerCase();
-  if ((earlier ?? []).some((r) => (r.role_title ?? "").trim().toLowerCase() === roleKey)) {
-    return { ok: false, status: 409, error: "You already offered a referral for this role to this candidate." };
+  // One offer per candidate and role for the whole company, whatever happened to the earlier one
+  // (only withdrawn or expired offers can be repeated), and none for someone who already has a referral here.
+  const blocks = await getCompanyOfferBlocks(giverCompany);
+  const earlierGiver = blocks.offered.get(`${candidateId}|${normalizeRole(roleTitle)}`);
+  if (earlierGiver) {
+    return {
+      ok: false,
+      status: 409,
+      error: earlierGiver === giverId ? "You already offered a referral for this role to this candidate." : `A colleague at ${giverCompany} already offered this candidate this role.`,
+    };
+  }
+  if (blocks.settled.has(candidateId)) {
+    return { ok: false, status: 409, error: `This candidate already has a referral at ${giverCompany}.` };
   }
 
   const { data: created, error } = await supabase

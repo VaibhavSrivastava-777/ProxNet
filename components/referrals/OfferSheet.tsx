@@ -22,13 +22,13 @@ export function OfferSheet({
   onSend: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/40 sm:items-center sm:p-4" onClick={onCancel}>
+    <div className="fixed inset-0 z-[2010] flex items-end justify-center bg-black/40 sm:items-center sm:p-4" onClick={onCancel}>
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="offer-sheet-title"
         onClick={(e) => e.stopPropagation()}
-        className="card flex max-h-[92dvh] w-full max-w-md flex-col gap-3 overflow-y-auto rounded-b-none p-5 sm:rounded-b-[var(--radius-lg)]"
+        className="card flex max-h-[calc(100dvh-1rem)] w-full max-w-md flex-col gap-3 overflow-y-auto rounded-b-none p-5 sm:rounded-b-[var(--radius-lg)]"
       >
         <div className="min-w-0">
           <h2 id="offer-sheet-title" className="text-h3 m-0">{title}</h2>
