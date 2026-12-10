@@ -491,7 +491,7 @@ function ConfirmSheet({
   onConfirm: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center" onClick={onCancel}>
+    <div className="fixed inset-0 z-[2000] flex items-end justify-center bg-black/40 p-4 sm:items-center" onClick={onCancel}>
       <div
         role="dialog"
         aria-modal="true"
@@ -899,12 +899,12 @@ function ProfileModal({
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[2000] flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Professional profile"
-        className="card flex max-h-[85vh] w-full flex-col gap-3 overflow-y-auto rounded-b-none p-5 sm:max-w-lg sm:rounded-b-xl"
+        className="card flex max-h-[calc(100dvh-1rem)] w-full flex-col gap-3 overflow-y-auto rounded-b-none p-5 sm:max-w-lg sm:rounded-b-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">

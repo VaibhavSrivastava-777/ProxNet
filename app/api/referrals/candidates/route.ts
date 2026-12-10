@@ -12,7 +12,7 @@ import {
 } from "@/lib/referrals-fit";
 import { cardSkills, cardSummary } from "@/lib/referrals-card";
 import { getCompanyDirectory } from "@/lib/referrals";
-import { OFFER_BLOCKING_STATUSES } from "@/lib/referral-offers";
+import { getCompanyOfferBlocks, normalizeRole } from "@/lib/referral-offers";
 import { seekerTrustRung } from "@/lib/trust-ladder";
 import { getGiverSignals, replyTimeLabel, tenureLabel } from "@/lib/referral-signals";
 
@@ -85,7 +85,6 @@ export async function POST(request: Request) {
   }
 
   const roleText = buildRoleText(roleTitle, description);
-  const roleKey = roleTitle.toLowerCase();
 
   const { data: people, error } = await supabase
     .from("users")
@@ -99,15 +98,12 @@ export async function POST(request: Request) {
     .limit(MAX_SCORED);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  // Candidates this giver already offered this role to are hidden, whether or not they replied.
-  const { data: offered } = await supabase
-    .from("referral_requests")
-    .select("seeker_id, role_title")
-    .eq("giver_id", user.id)
-    .eq("direction", "giver_initiated")
-    .in("status", [...OFFER_BLOCKING_STATUSES]);
+  // Hidden: anyone at this company already offered this role (by any colleague, answered or not),
+  // and anyone who already has a settled referral here.
+  const blocks = await getCompanyOfferBlocks(me.company ?? "");
+  const roleNorm = normalizeRole(roleTitle);
   const offeredIds = new Set(
-    (offered ?? []).filter((o) => (o.role_title ?? "").trim().toLowerCase() === roleKey.trim()).map((o) => o.seeker_id as string)
+    (people ?? []).filter((p) => blocks.offered.has(`${p.id}|${roleNorm}`) || blocks.settled.has(p.id as string)).map((p) => p.id as string)
   );
 
   // Fit needs a role embedding. Without one (no key), candidates are listed unranked.

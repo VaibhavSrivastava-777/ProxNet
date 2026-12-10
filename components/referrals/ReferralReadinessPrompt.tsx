@@ -41,7 +41,7 @@ export function ReferralReadinessPrompt() {
   if (!gaps) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" onClick={() => setGaps(null)}>
+    <div className="fixed inset-0 z-[2000] flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" onClick={() => setGaps(null)}>
       <div
         role="dialog"
         aria-modal="true"

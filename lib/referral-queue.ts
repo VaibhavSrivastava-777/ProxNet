@@ -4,7 +4,7 @@ import { normalizeCompany, ROLE_WINDOW_DAYS, getCompanyDirectory } from "@/lib/r
 import { buildRoleText, embedRoles, fitForCandidate, MIN_FIT_PERCENT } from "@/lib/referrals-fit";
 import { cardSkills, cardSummary } from "@/lib/referrals-card";
 import { tenureLabel } from "@/lib/referral-signals";
-import { OFFER_BLOCKING_STATUSES } from "@/lib/referral-offers";
+import { getCompanyOfferBlocks, normalizeRole } from "@/lib/referral-offers";
 import { parseEmbedding } from "@/lib/matching/profile-similarity";
 
 const ROLE_LIMIT = 8;
@@ -42,7 +42,7 @@ export async function getReferralQueue(giverId: string, company: string) {
   const myCompany = normalizeCompany(company);
   const since = new Date(Date.now() - ROLE_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
 
-  const [{ data: jobRows }, { data: people }, { data: offered }, directory] = await Promise.all([
+  const [{ data: jobRows }, { data: people }, blocks, directory] = await Promise.all([
     supabase
       .from("scraped_jobs")
       .select("id, title, location, url, description, role_embedding")
@@ -58,13 +58,7 @@ export async function getReferralQueue(giverId: string, company: string) {
       .eq("is_blocked", false)
       .neq("id", giverId)
       .limit(POOL),
-    supabase
-      .from("referral_requests")
-      .select("seeker_id, role_title")
-      .eq("giver_id", giverId)
-      .eq("direction", "giver_initiated")
-      .in("status", [...OFFER_BLOCKING_STATUSES])
-      .limit(1000),
+    getCompanyOfferBlocks(company),
     getCompanyDirectory(),
   ]);
 
@@ -94,15 +88,14 @@ export async function getReferralQueue(giverId: string, company: string) {
   }
   const rankingAvailable = Array.from(embeddings.values()).some(Boolean);
 
-  const offeredKeys = new Set((offered ?? []).map((o) => `${o.seeker_id}|${(o.role_title ?? "").trim().toLowerCase()}`));
   const companyNames = directory.map((c) => c.name);
   const pool = (people ?? []).filter((p) => normalizeCompany(p.company) !== myCompany);
 
   const opportunities: QueueOpportunity[] = jobs.map((j) => {
     const roleEmb = embeddings.get(j.id as string) ?? null;
-    const titleKey = ((j.title as string) ?? "").trim().toLowerCase();
+    const titleKey = normalizeRole(j.title as string);
     const ranked = pool
-      .filter((p) => !offeredKeys.has(`${p.id}|${titleKey}`))
+      .filter((p) => !blocks.offered.has(`${p.id}|${titleKey}`) && !blocks.settled.has(p.id as string))
       .map((p) => ({ p, fit: fitForCandidate(roleEmb, p.referral_embedding) }))
       .filter((x) => x.fit !== null && x.fit >= MIN_FIT_PERCENT)
       .sort((a, b) => (b.fit as number) - (a.fit as number));
