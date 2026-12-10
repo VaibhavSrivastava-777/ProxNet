@@ -390,6 +390,7 @@ export function ProfileForm({ initialUser }: Props) {
           const resData = await res.json();
           setAutoSaveStatus("saved");
           setLastSavedAt(new Date());
+          window.dispatchEvent(new CustomEvent("proxnet:profile-updated"));
 
           if (resData.completion_reward?.success) {
             setToast({
@@ -875,6 +876,7 @@ export function ProfileForm({ initialUser }: Props) {
     if (res.ok) {
       const data = await res.json();
       setUser(data);
+      window.dispatchEvent(new CustomEvent("proxnet:profile-updated"));
       setAutoSaveStatus("saved");
       setLastSavedAt(new Date());
       setMessage("Profile saved.");
@@ -995,6 +997,7 @@ export function ProfileForm({ initialUser }: Props) {
     if (res.ok) {
       const data = await res.json();
       setUser(data);
+      window.dispatchEvent(new CustomEvent("proxnet:profile-updated"));
       setAutoSaveStatus("saved");
       setLastSavedAt(new Date());
       setMessage("Profile saved.");

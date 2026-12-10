@@ -6,6 +6,7 @@ import { signIn } from "next-auth/react";
 import { signOutAction } from "@/app/actions";
 import { useEffect, useRef, useState } from "react";
 import { createBrowserClient } from "@/lib/supabase/client";
+import type { User } from "@/lib/types";
 import { isProfileIncomplete, calculateProfileCompleteness } from "@/lib/profile-validation";
 import { RechargeModal } from "@/components/RechargeModal";
 import { WelcomeBox } from "@/components/WelcomeBox";
@@ -835,6 +836,31 @@ export function NavClient({ session, userName, userId, profileComplete = false }
         }
       })
       .catch(() => {});
+  }, [session]);
+
+  // After the profile is saved elsewhere (the Profile page), re-read it so the completion banner and the
+  // percentage ring follow what was just saved instead of waiting for the app to reload.
+  useEffect(() => {
+    if (!session) return;
+    const refresh = () => {
+      fetch("/api/profile", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((user: Partial<User> & { error?: unknown; push_reward_claimed?: boolean; profile_digest?: { push_reward_claimed?: boolean } | null }) => {
+          if (!user || user.error) return;
+          setProfileUser(user);
+          const isAndroidApp = typeof window !== "undefined" && Boolean((window as unknown as { AndroidBridge?: unknown }).AndroidBridge);
+          const isNotifGranted =
+            (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") ||
+            isAndroidApp;
+          const isPushClaimed = Boolean(user?.profile_digest?.push_reward_claimed || user?.push_reward_claimed);
+          const missing = getMissingProfileWizardSteps(user, isNotifGranted || isPushClaimed);
+          setMissingStepCount(missing.length);
+          if (missing.length === 0) setShowProfileReminder(false);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener("proxnet:profile-updated", refresh);
+    return () => window.removeEventListener("proxnet:profile-updated", refresh);
   }, [session]);
 
   // Realtime In-App Toasts Subscription
