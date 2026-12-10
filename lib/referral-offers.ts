@@ -2,6 +2,9 @@ import { normalizeCompany, notify, OFFER_DAILY_CAP, OFFER_EXPIRY_DAYS, OFFER_NOT
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { createAdminClient } from "@/lib/supabase/admin";
 
+/** An offer in any of these states still counts: the same professional is not offered the same role again. */
+export const OFFER_BLOCKING_STATUSES = ["offered", "requested", "accepted", "referral_posted", "completed", "declined"] as const;
+
 export type OfferResult = { ok: true; id: string } | { ok: false; status: number; error: string };
 
 /**
@@ -67,6 +70,19 @@ export async function createGiverOffer(params: {
     .gte("created_at", since);
   if ((pendingForSeeker ?? 0) >= OFFER_PENDING_CAP_PER_SEEKER) {
     return { ok: false, status: 429, error: "This candidate already has several pending offers. Try again later." };
+  }
+
+  // One offer per giver, candidate and role, whatever happened to the earlier one (only withdrawn or expired ones can be repeated).
+  const { data: earlier } = await supabase
+    .from("referral_requests")
+    .select("id, role_title")
+    .eq("giver_id", giverId)
+    .eq("seeker_id", candidateId)
+    .eq("direction", "giver_initiated")
+    .in("status", [...OFFER_BLOCKING_STATUSES]);
+  const roleKey = roleTitle.trim().toLowerCase();
+  if ((earlier ?? []).some((r) => (r.role_title ?? "").trim().toLowerCase() === roleKey)) {
+    return { ok: false, status: 409, error: "You already offered a referral for this role to this candidate." };
   }
 
   const { data: created, error } = await supabase
