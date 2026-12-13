@@ -9,14 +9,6 @@
       "schedule": "30 0 * * *"
     },
     {
-      "path": "/api/cron/event-reminders",
-      "schedule": "30 2 * * *"
-    },
-    {
-      "path": "/api/cron/morning-reminders",
-      "schedule": "30 3 * * *"
-    },
-    {
       "path": "/api/cron/purge-jobs",
       "schedule": "0 2 * * *"
     },
