@@ -89,23 +89,22 @@ export function frameFcmNotification(
 }
 
 /**
- * Job notification types. Job alerts are out of scope for ProxNet, which is referrals-only,
- * so these are never stored or pushed. Referral and chat notifications are unaffected.
+ * ProxNet is referrals-only. Only referral notifications, and the chat messages that carry a
+ * referral conversation, are ever stored, pushed or emailed. Everything else (jobs, digests,
+ * events, beacons, streaks, likes, follows, forum questions, reminders) is dropped here, so a
+ * stray caller cannot reintroduce noise.
  */
-const JOB_NOTIFICATION_TYPES = new Set(["daily_top_3_jobs", "morning_job_brief", "top_3_jobs", "job_digest"]);
-const JOB_NOTIFICATION_PREFIXES = ["job_match", "weekly_digest"];
-
-export function isJobNotificationType(type: unknown): boolean {
+export function isAllowedNotificationType(type: unknown): boolean {
   const t = String(type ?? "");
-  return JOB_NOTIFICATION_TYPES.has(t) || JOB_NOTIFICATION_PREFIXES.some((p) => t.startsWith(p));
+  return t === "referral" || t.startsWith("referral_") || t === "chat_message";
 }
 
 export async function sendNotification(
   userId: string,
   { title, body, url, data }: { title: string; body: string; url: string; data?: Record<string, any> }
 ) {
-  if (isJobNotificationType(data?.type)) {
-    console.info(`[sendNotification] Skipped job notification (${data?.type}) for user ${userId}`);
+  if (!isAllowedNotificationType(data?.type)) {
+    console.info(`[sendNotification] Skipped out-of-scope notification (${data?.type ?? "untyped"}) for user ${userId}`);
     return;
   }
 
