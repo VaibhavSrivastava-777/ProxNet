@@ -5,9 +5,10 @@ import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { OFFER_EXPIRY_DAYS, REFERRAL_CREDIT_COST, notify, OFFER_NOTE_MAX } from "@/lib/referrals";
 import { UNLABELLED_SEEKER_PENDING_CAP } from "@/lib/trust-ladder";
+import { lastManualReminder } from "@/lib/referral-next-actions";
 
 const REQUEST_COLUMNS =
-  "id, seeker_id, giver_id, company, status, thread_id, referral_link, created_at, accepted_at, posted_at, completed_at, direction, role_title, note, nudges_muted_by";
+  "id, seeker_id, giver_id, company, status, thread_id, referral_link, created_at, accepted_at, posted_at, completed_at, direction, role_title, note, nudges_muted_by, nudged_stages";
 
 /** My requests as seeker, and requests waiting on me as giver. */
 export async function GET() {
@@ -73,8 +74,21 @@ export async function GET() {
       if (r.seeker_id === user.id) giver = giver ? { ...giver, full_name: null } : null;
     }
     // Expose a yes/no for this viewer, not the list of user ids.
-    const { nudges_muted_by, ...rest } = r;
-    return { ...rest, seeker, giver, remindersMuted: (nudges_muted_by ?? []).includes(user.id) };
+    const { nudges_muted_by, nudged_stages, ...rest } = r;
+    // When the current stage began, and when an unanswered offer lapses (the only stage that expires).
+    const stageSince =
+      r.status === "accepted" ? r.accepted_at ?? r.created_at : r.status === "referral_posted" ? r.posted_at ?? r.created_at : r.created_at;
+    const expiresAt =
+      r.status === "offered" ? new Date(new Date(r.created_at).getTime() + OFFER_EXPIRY_DAYS * 24 * 60 * 60 * 1000).toISOString() : null;
+    return {
+      ...rest,
+      seeker,
+      giver,
+      remindersMuted: (nudges_muted_by ?? []).includes(user.id),
+      stageSince,
+      expiresAt,
+      lastRemindedAt: lastManualReminder(nudged_stages),
+    };
   };
 
   return NextResponse.json({

@@ -1,5 +1,6 @@
 "use client";
 
+import { nextAction, reminderAvailability, stageClock } from "@/lib/referral-next-actions";
 import { ReferralDetailsPrompt } from "@/components/referrals/ReferralDetailsPrompt";
 import { ProfessionalList } from "@/components/referrals/ProfessionalCard";
 import { GiverQueue } from "@/components/referrals/GiverQueue";
@@ -59,6 +60,9 @@ type Req = {
   role_title?: string | null;
   note?: string | null;
   remindersMuted?: boolean;
+  stageSince?: string | null;
+  expiresAt?: string | null;
+  lastRemindedAt?: string | null;
   thread_id: string | null;
   referral_link: string | null;
   created_at: string;
@@ -188,6 +192,11 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
   const sentToMe = (hub?.asSeeker ?? []).filter((r) => r.status !== "offered");
 
   const withdraw = (id: string) => setWithdrawId(id);
+  const remind = (id: string) => act(id, `/api/referrals/${id}/remind`, undefined, "Reminder sent by notification, push and email.");
+  const findAnother = () => {
+    setPickedTab("jobs");
+    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+  };
   const tab: Tab = pickedTab ?? (hub?.verified ? "refer" : "jobs");
   const setTab = setPickedTab;
   const pendingIncoming = incoming.filter((r) => r.status === "requested").length + offersForMe.length;
@@ -396,6 +405,8 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
               onDecline={(id) => act(id, `/api/referrals/${id}/decline`, undefined, "Request declined.")}
               onPost={(id, link) => act(id, `/api/referrals/${id}/post`, { link }, "Referral posted in the chat.")}
               onWithdraw={withdraw}
+              onRemind={remind}
+              onFind={findAnother}
             />
             </div>
           ) : (
@@ -407,6 +418,8 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
                   onPost={(id, link) => act(id, `/api/referrals/${id}/post`, { link }, "Referral posted in the chat.")}
                   onMute={(id, muted) => act(id, `/api/referrals/${id}/mute`, { muted }, muted ? "Reminders muted." : "Reminders on.")}
                   onWithdraw={withdraw}
+                  onRemind={remind}
+                  onFind={findAnother}
                 />
               )}
               <RequestList
@@ -423,6 +436,8 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
                   )
                 }
                 onWithdraw={withdraw}
+                onRemind={remind}
+                onFind={findAnother}
               />
             </div>
           )}
@@ -774,6 +789,8 @@ function RequestList({
   onPost,
   onConfirm,
   onWithdraw,
+  onRemind,
+  onFind,
 }: {
   requests: Req[];
   role: "giver" | "seeker";
@@ -786,6 +803,8 @@ function RequestList({
   onPost?: (id: string, link: string) => Promise<unknown>;
   onConfirm?: (id: string) => Promise<unknown>;
   onWithdraw?: (id: string) => void;
+  onRemind?: (id: string) => void;
+  onFind?: () => void;
 }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
 
@@ -820,6 +839,7 @@ function RequestList({
             </div>
 
             <StatusTracker status={r.status} startLabel="Requested" />
+            <StageFooter r={r} viewer={role} busy={busy} onRemind={onRemind} onFind={onFind} />
             {role === "giver" && r.status === "accepted" && <PostAcceptChecklist status={r.status} />}
 
             {onWithdraw && WITHDRAWABLE_STATUSES.includes(r.status) && (
@@ -1554,6 +1574,63 @@ function StatusTracker({ status, startLabel }: { status: Req["status"]; startLab
   );
 }
 
+/** Time in the current stage (or days left before an unanswered offer expires) plus the next best step. */
+function StageFooter({
+  r,
+  viewer,
+  busy,
+  onRemind,
+  onFind,
+}: {
+  r: Req;
+  viewer: "giver" | "seeker";
+  busy: boolean;
+  onRemind?: (id: string) => void;
+  onFind?: () => void;
+}) {
+  const clock = stageClock({ status: r.status, stageSince: r.stageSince, expiresAt: r.expiresAt });
+  const action = nextAction({ viewer, status: r.status, direction: r.direction });
+  if (!clock && !action) return null;
+  const toneClass =
+    clock?.tone === "danger"
+      ? "text-[var(--color-danger,#dc2626)]"
+      : clock?.tone === "warn"
+        ? "text-[var(--color-warning,#d97706)]"
+        : "text-[var(--color-text-secondary)]";
+  const availability = reminderAvailability({ stageSince: r.stageSince, lastRemindedAt: r.lastRemindedAt });
+  return (
+    <div className="flex flex-col gap-2 rounded-lg bg-[var(--color-surface-secondary)] p-2.5">
+      {clock && <div className={`text-xs font-semibold ${toneClass}`}>{clock.label}</div>}
+      {action && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="m-0 min-w-0 flex-1 text-xs text-[var(--color-text-secondary)]">
+            <span className="font-semibold text-[var(--color-text)]">Next: {action.label}.</span> {action.hint}
+          </p>
+          {action.kind === "remind" && onRemind && (
+            <button
+              type="button"
+              disabled={busy || !availability.canRemind}
+              title={availability.reason ?? undefined}
+              onClick={() => onRemind(r.id)}
+              className="btn btn-secondary btn-sm shrink-0"
+            >
+              {busy ? "Sending…" : availability.canRemind ? action.label : r.lastRemindedAt ? "Reminder sent" : "Remind in 1 day"}
+            </button>
+          )}
+          {action.kind === "find" && onFind && (
+            <button type="button" onClick={onFind} className="btn btn-secondary btn-sm shrink-0">
+              {action.label}
+            </button>
+          )}
+        </div>
+      )}
+      {action?.kind === "remind" && !availability.canRemind && availability.reason && (
+        <div className="text-[11px] text-[var(--color-text-tertiary)]">{availability.reason}</div>
+      )}
+    </div>
+  );
+}
+
 /** Seeker-side: offers from verified givers, to accept or decline (PRD v2, C1 and C2). */
 function OfferList({
   offers,
@@ -1579,6 +1656,7 @@ function OfferList({
           </div>
           {o.note && <p className="m-0 rounded-md bg-[var(--color-surface-secondary)] p-2 text-sm">{o.note}</p>}
           <StatusTracker status={o.status} startLabel="Offered" />
+          <StageFooter r={o} viewer="seeker" busy={busyId === o.id} />
           <div className="flex items-center justify-between gap-2 pt-1">
             <button type="button" onClick={() => onMute(o.id, !o.remindersMuted)} className="text-xs font-semibold text-[var(--color-text-secondary)] underline">
               {o.remindersMuted ? "Turn reminders on" : "Mute reminders"}
@@ -1615,12 +1693,16 @@ function OfferSentList({
   onPost,
   onMute,
   onWithdraw,
+  onRemind,
+  onFind,
 }: {
   offers: Req[];
   busyId: string | null;
   onPost: (id: string, link: string) => Promise<unknown>;
   onMute: (id: string, muted: boolean) => void;
   onWithdraw: (id: string) => void;
+  onRemind: (id: string) => void;
+  onFind: () => void;
 }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   return (
@@ -1642,6 +1724,7 @@ function OfferSentList({
               </span>
             </div>
             <StatusTracker status={o.status} startLabel="Offered" />
+            <StageFooter r={o} viewer="giver" busy={busy} onRemind={onRemind} onFind={onFind} />
             <div className="flex flex-wrap gap-3">
               <button type="button" onClick={() => onMute(o.id, !o.remindersMuted)} className="text-xs font-semibold text-[var(--color-text-secondary)] underline">
                 {o.remindersMuted ? "Turn reminders on" : "Mute reminders"}
