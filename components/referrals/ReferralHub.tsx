@@ -199,6 +199,10 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
   };
   const tab: Tab = pickedTab ?? (hub?.verified ? "refer" : "jobs");
   const setTab = setPickedTab;
+  // Tabs stay mounted once opened (just hidden), so going back to one shows it instantly instead of refetching.
+  const [visitedExtra, setVisitedExtra] = useState<Set<Tab>>(() => new Set());
+  const visited = new Set<Tab>([...visitedExtra, tab]);
+  if (!visitedExtra.has(tab)) setVisitedExtra((v) => new Set(v).add(tab));
   const pendingIncoming = incoming.filter((r) => r.status === "requested").length + offersForMe.length;
   // Credits are off by default (PRD v2, section 7); the copy only mentions them when the server charges.
   const creditsOn = (hub?.creditCost ?? 0) > 0;
@@ -268,8 +272,8 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
 
       {notice && <Toast notice={notice} onDismiss={dismissNotice} />}
 
-      {tab === "jobs" && (
-        <>
+      {visited.has("jobs") && (
+        <KeepAlive active={tab === "jobs"}>
           <MatchesFeed
             onOpenActivity={() => setTab("activity")}
             onSent={(text) => {
@@ -278,11 +282,11 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
             }}
           />
           <ReferralDetailsPrompt />
-        </>
+        </KeepAlive>
       )}
 
-      {tab === "refer" && (
-        <>
+      {visited.has("refer") && (
+        <KeepAlive active={tab === "refer"}>
           {hub && !hub.verified && <WorkEmailVerification />}
           {hub?.verified && (
             <>
@@ -313,10 +317,11 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
               </details>
             </>
           )}
-        </>
+        </KeepAlive>
       )}
 
-      {tab === "companies" && (
+      {visited.has("companies") && (
+        <KeepAlive active={tab === "companies"}>
         <FindReferral
           balance={hub?.balance ?? 0}
           creditsOn={creditsOn}
@@ -341,6 +346,7 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
             )
           }
         />
+        </KeepAlive>
       )}
 
       {tab === "activity" && (
@@ -445,6 +451,11 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
       )}
     </div>
   );
+}
+
+/** Keeps a tab's state and loaded data while it is hidden. */
+function KeepAlive({ active, children }: { active: boolean; children: React.ReactNode }) {
+  return <div className={active ? "contents" : "hidden"} aria-hidden={!active}>{children}</div>;
 }
 
 /** Giver pipeline counts, shown at the top of "Refer someone" (UX review section 6). */
