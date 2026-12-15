@@ -30,7 +30,7 @@ const NOTICE: Record<string, string> = { immediate: "Immediate joiner", "15": "1
  * Referral-bonus home for a verified professional: each open role at their company, with how many
  * candidates match. Opening a role lists every match at or above the minimum fit, with strengths and gaps.
  */
-export function GiverQueue({ onOffered }: { onOffered: (text: string) => void }) {
+export function GiverQueue({ onOffered, refreshKey = 0 }: { onOffered: (text: string) => void; refreshKey?: number }) {
   const [queue, setQueue] = useState<Queue | null>(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState<Opportunity | null>(null);
@@ -45,6 +45,19 @@ export function GiverQueue({ onOffered }: { onOffered: (text: string) => void })
       cancelled = true;
     };
   }, []);
+
+  // Background refresh when the tab is reopened: the current list stays until new data lands.
+  useEffect(() => {
+    if (refreshKey === 0) return;
+    let cancelled = false;
+    fetch("/api/referrals/queue", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((j: Queue) => !cancelled && setQueue(j))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey]);
 
   if (failed) return <p className="m-0 text-sm text-[var(--color-text-tertiary)]">Candidates are unavailable right now. Try again soon.</p>;
   if (!queue) {
