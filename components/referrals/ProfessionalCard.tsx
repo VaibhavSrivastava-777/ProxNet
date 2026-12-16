@@ -48,6 +48,39 @@ function useDetails(ids: string[]): Record<string, Details | undefined> {
   return state && state.key === key ? state.data : {};
 }
 
+type Opportunity = { id: string; title: string; location: string | null; fit: number };
+
+/** Verified viewers only: best-fitting open roles at their own company for each person. `undefined` while loading. */
+function useOpportunities(ids: string[], enabled: boolean): Record<string, Opportunity[] | undefined> {
+  const key = ids.join(",");
+  const [state, setState] = useState<{ key: string; data: Record<string, Opportunity[]> } | null>(null);
+  useEffect(() => {
+    if (!enabled || ids.length === 0) return;
+    let cancelled = false;
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += 12) chunks.push(ids.slice(i, i + 12));
+    Promise.all(
+      chunks.map((c) =>
+        fetch("/api/referrals/professionals/opportunities", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userIds: c }),
+        })
+          .then((r) => (r.ok ? r.json() : { opportunities: {} }))
+          .then((j) => (j.opportunities ?? {}) as Record<string, Opportunity[]>)
+          .catch(() => ({}) as Record<string, Opportunity[]>)
+      )
+    ).then((parts) => {
+      if (!cancelled) setState({ key, data: Object.assign({}, ...parts) });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, enabled]);
+  return state && state.key === key ? state.data : {};
+}
+
 function Summary({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const long = text.length > 160;
@@ -75,9 +108,13 @@ function ProfessionalCard({
   onRequest,
   offerDisabled,
   onOffer,
+  opportunities,
+  onPickRole,
 }: {
   p: Pro;
   details: Details | undefined;
+  opportunities?: Opportunity[] | undefined;
+  onPickRole?: (title: string) => void;
   requestLabel: string;
   requestDisabled: boolean;
   onRequest: () => void;
@@ -134,6 +171,30 @@ function ProfessionalCard({
         <PillButton disabled={requestDisabled} onClick={onRequest} className="flex-1">{requestLabel}</PillButton>
         <PillButton variant="outline" disabled={offerDisabled} onClick={onOffer} className="flex-1">Offer referral</PillButton>
       </div>
+      {opportunities && opportunities.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <p className="m-0 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">
+            Top fits at your company
+          </p>
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+            {opportunities.map((o) => (
+              <li key={o.id}>
+                <button
+                  type="button"
+                  onClick={() => onPickRole?.(o.title)}
+                  className="flex min-h-[40px] w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] bg-transparent px-3 py-2 text-left"
+                >
+                  <span className="min-w-0">
+                    <span className="block break-words text-sm font-semibold text-[var(--color-text)]">{o.title}</span>
+                    {o.location && <span className="block text-xs text-[var(--color-text-secondary)]">{o.location}</span>}
+                  </span>
+                  <span className="badge badge-success shrink-0">{o.fit}% fit</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </article>
   );
 }
@@ -162,6 +223,7 @@ export function ProfessionalList({
   onNotice: (text: string) => void;
 }) {
   const details = useDetails(people.map((p) => p.id));
+  const opportunities = useOpportunities(people.map((p) => p.id), canOffer);
   const [offerFor, setOfferFor] = useState<Pro | null>(null);
   const [role, setRole] = useState("");
   const [note, setNote] = useState("");
@@ -205,6 +267,13 @@ export function ProfessionalList({
                 }
                 onRequest={() => onRequest(p.id)}
                 offerDisabled={!canOffer}
+                opportunities={canOffer ? opportunities[p.id] : undefined}
+                onPickRole={(title) => {
+                  setOfferFor(p);
+                  setRole(title);
+                  setNote("");
+                  setError(null);
+                }}
                 onOffer={() => {
                   setOfferFor(p);
                   setRole("");
