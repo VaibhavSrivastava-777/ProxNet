@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { discoverAts, detectAtsFromUrl } from "@/lib/ats-discovery";
+import { isMemberCompany } from "@/lib/jobs/scrape-scope";
 import { STRATEGIES } from "@/lib/scrape-strategies";
 import { isJobEligible, normalizeJobUrl, normalizeJobTitle } from "@/lib/jobs/job-filters";
 
@@ -264,6 +265,22 @@ export async function POST(request: Request) {
       .from("users")
       .update({ profile_digest: profileDigest })
       .eq("id", user.id);
+  }
+
+  // Only ProxNet member companies are scraped. The target is still saved, but nothing is fetched for others.
+  if (!(await isMemberCompany(supabase, cleanName))) {
+    return NextResponse.json({
+      success: true,
+      company_name: cleanName,
+      ats_provider: "none",
+      board_url: "",
+      jobs_scraped: 0,
+      jobs_saved: 0,
+      scrape_error: null,
+      scrape_status: "skipped",
+      message: `${cleanName} is saved. Job listings are only fetched for companies with ProxNet members.`,
+      targetCompanies: profileDigest.target_companies,
+    });
   }
 
   // 2. Resolve ATS config for this company

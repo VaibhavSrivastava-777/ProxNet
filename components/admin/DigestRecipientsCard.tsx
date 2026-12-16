@@ -50,7 +50,7 @@ export function DigestRecipientsCard() {
     <div className="bg-[var(--color-surface)] border border-[var(--color-border-light)] p-5 rounded-2xl shadow-[var(--shadow-sm)]">
       <h2 className="text-base font-bold text-[var(--color-text-primary)]">Daily morning email recipients</h2>
       <p className="text-xs text-[var(--color-text-secondary)] mt-1">
-        The combined ProxNet Daily Pulse (network metrics and job analyses) is sent each morning at 8:00 AM IST.
+        The ProxNet Daily Pulse (referral funnel, stuck referrals, who can refer and unmet demand) is sent each morning at 8:00 AM IST.
         Enter admin emails separated by commas.
       </p>
       <textarea

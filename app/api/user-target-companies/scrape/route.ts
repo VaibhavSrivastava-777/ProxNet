@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getMemberCompanyKeys } from "@/lib/jobs/scrape-scope";
 import { STRATEGIES } from "@/lib/scrape-strategies";
 import { discoverAts } from "@/lib/ats-discovery";
 import { isJobEligible, normalizeJobUrl, normalizeJobTitle } from "@/lib/jobs/job-filters";
@@ -28,12 +29,15 @@ export async function POST() {
     .select("*")
     .eq("user_id", user.id);
 
-  const targetCompanyNames: string[] = (userTargetRows && userTargetRows.length > 0)
-    ? userTargetRows.map(r => r.company_name)
-    : (userProfile?.profile_digest?.target_companies || []);
+  const memberKeys = await getMemberCompanyKeys(supabase);
+  // Only ProxNet member companies are scraped.
+  const targetCompanyNames: string[] = ((userTargetRows && userTargetRows.length > 0)
+    ? userTargetRows.map(r => r.company_name as string)
+    : ((userProfile?.profile_digest?.target_companies || []) as string[])
+  ).filter((n) => memberKeys.has(n.trim().toLowerCase()));
 
   if (targetCompanyNames.length === 0) {
-    return NextResponse.json({ error: "No target companies found in user profile" }, { status: 400 });
+    return NextResponse.json({ error: "None of your target companies have ProxNet members yet, so there is nothing to fetch." }, { status: 400 });
   }
 
   const { data: configs } = await supabase

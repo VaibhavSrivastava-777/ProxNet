@@ -18,7 +18,7 @@ export async function POST(request: Request) {
 }
 
 /**
- * Morning cron (08:00 IST): one combined ProxNet Daily Pulse email for the previous IST day.
+ * Morning cron (08:00 IST): one referral-focused ProxNet Daily Pulse email for the previous IST day.
  * Recipients come from the admin settings; `?to=` overrides them for manual testing.
  */
 async function handleDailyDigest(request: Request) {
@@ -93,8 +93,8 @@ async function handleDailyDigest(request: Request) {
           details: resendData,
           reportSummary: {
             date: report.dateStr,
-            totalCompanies: report.network.totalCompanies,
-            jobsAdded: report.jobs.addedYesterday,
+            stuck: report.stuck.total,
+            completed: report.funnel.completed,
           },
         },
         { status: 502 }
@@ -119,14 +119,15 @@ async function handleDailyDigest(request: Request) {
       recipients,
       date: report.dateStr,
       metrics: {
-        totalCompanies: report.network.totalCompanies,
-        newCompanies: report.network.newCompanies,
-        jobsAddedYesterday: report.jobs.addedYesterday,
+        requestsSent: report.funnel.requestsSent,
+        offersSent: report.funnel.offersSent,
+        accepted: report.funnel.accepted,
+        referralsPosted: report.funnel.referralsPosted,
+        completed: report.funnel.completed,
+        stuck: report.stuck.total,
+        verifiedGivers: report.supply.verifiedGivers,
+        coverageGaps: report.coverageGaps.length,
         newSignups: report.members.newSignups,
-        referralThreadsYesterday: report.referrals.threadsStarted,
-        stalledThreads: report.referrals.stalledThreads.length,
-        jobAnalyses: report.jobAnalyses.total,
-        scraperFailures: report.jobs.scraperFailures.length,
       },
     });
   } catch (err) {
