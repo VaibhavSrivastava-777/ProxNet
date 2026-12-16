@@ -26,32 +26,18 @@ async function run() {
   const supabase = createAdminClient();
   const report = await generateDailyAdminDigestData(supabase);
 
-  console.log("   --- Company Inventory ---");
-  console.log(`   • Total Network Companies: ${report.companyMetrics.totalNetworkCompanies}`);
-  console.log(`   • Total Competitors Tracked: ${report.companyMetrics.totalCompetitorCompanies}`);
-  console.log(`   • Total Configured ATS Boards: ${report.companyMetrics.totalConfiguredAts}`);
-  console.log(`   • Companies With Active Jobs: ${report.companyMetrics.totalCompaniesWithJobs}`);
-  console.log(`   • Incremental Network Companies: ${report.companyMetrics.incrementalNetworkCompanies}`);
-  console.log(`   • Incremental Competitors: ${report.companyMetrics.incrementalCompetitors}`);
+  console.log("   --- Referral funnel (yesterday) ---");
+  console.log(`   • Requests: ${report.funnel.requestsSent}, offers: ${report.funnel.offersSent}`);
+  console.log(`   • Accepted: ${report.funnel.accepted}, posted: ${report.funnel.referralsPosted}, completed: ${report.funnel.completed}`);
+  console.log("   --- Needs action ---");
+  console.log(`   • Stuck referrals: ${report.stuck.total}`);
+  console.log("   --- Supply and demand ---");
+  console.log(`   • Verified givers: ${report.supply.verifiedGivers} across ${report.supply.companiesCovered} companies`);
+  console.log(`   • Coverage gaps: ${report.coverageGaps.length}`);
 
-  console.log("   --- Good Leading Indicators ---");
-  console.log(`   • New User Signups: ${report.goodIndicators.newSignupsCount}`);
-  console.log(`   • Pioneer Bounties Awarded: ${report.goodIndicators.pioneerBountiesCount}`);
-  console.log(`   • Referral Threads: ${report.goodIndicators.referralThreadsCount}`);
-  console.log(`   • Referral Messages: ${report.goodIndicators.referralMessagesCount}`);
-  console.log(`   • Jobs Scraped Yesterday: ${report.goodIndicators.jobsScrapedYesterday}`);
-  console.log(`   • In-App Notifications Delivered: ${report.goodIndicators.notificationsDelivered}`);
-
-  console.log("   --- Bad Leading Indicators ---");
-  console.log(`   • Scraper Board Errors: ${report.badIndicators.scraperErrorsCount}`);
-  console.log(`   • Uncovered Referral Demand Companies: ${report.badIndicators.uncoveredDemandCount}`);
-  console.log(`   • Stalled Referral Threads (>24h waiting): ${report.badIndicators.stalledThreadsCount}`);
-  console.log(`   • Incomplete Signups Drop-off: ${report.badIndicators.incompleteSignupsCount}`);
-  console.log(`   • Blocked Users: ${report.badIndicators.blockedUsersCount}`);
-
-  assert(typeof report.companyMetrics.totalNetworkCompanies === "number", "Total network companies must be a number");
-  assert(Array.isArray(report.goodIndicators.newSignups), "newSignups must be an array");
-  assert(Array.isArray(report.badIndicators.stalledThreads), "stalledThreads must be an array");
+  assert(typeof report.funnel.completed === "number", "Funnel counts must be numbers");
+  assert(Array.isArray(report.stuck.items), "stuck.items must be an array");
+  assert(Array.isArray(report.coverageGaps), "coverageGaps must be an array");
 
   // 3. Test HTML Email Generation
   console.log("\n[Test 3] Testing buildDailyDigestEmailHtml email layout...");
@@ -60,10 +46,8 @@ async function run() {
   console.log(`   HTML Length: ${html.length} characters`);
 
   assert(subject.includes("ProxNet Daily Pulse"), "Subject must contain 'ProxNet Daily Pulse'");
-  assert(html.includes("Executive Morning Digest"), "HTML must contain header badge");
-  assert(html.includes("Good Leading Indicators"), "HTML must contain Good Leading Indicators section");
-  assert(html.includes("Bad Leading Indicators"), "HTML must contain Bad Leading Indicators section");
-  assert(html.includes("ProxNet.Connect@Gmail.com"), "HTML must mention destination recipient");
+  assert(html.includes("Needs action"), "HTML must contain the Needs action section");
+  assert(html.includes("Demand without supply"), "HTML must contain the coverage gaps section");
   assert(html.includes("https://www.proxnet.in/admin"), "HTML must include CTA to admin dashboard");
 
   // 4. Test Resend API Dispatch to ProxNet.Connect@Gmail.com

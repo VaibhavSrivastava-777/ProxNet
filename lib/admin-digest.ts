@@ -1,5 +1,7 @@
 import { SupabaseClient } from "@supabase/supabase-js";
-import { isValidEnterprise, normalizeCompanyName } from "./competitors/discover-competitors";
+import { WORK_EMAIL_REVERIFY_DAYS } from "./work-email-freshness";
+
+export type StuckStage = "requested" | "offered" | "accepted" | "referral_posted";
 
 export interface DailyDigestReport {
   dateStr: string; // e.g., "Tuesday, Sep 22, 2026"
@@ -9,30 +11,44 @@ export interface DailyDigestReport {
     startUtcIso: string;
     endUtcIso: string;
   };
-  network: {
-    totalCompanies: number; // companies with at least one ProxNet member
-    newCompanies: number;
-    newCompanyNames: string[];
-    companiesWithLiveJobs: number;
+  /** Referral events that happened in the previous IST day. */
+  funnel: {
+    requestsSent: number; // seeker-initiated requests created
+    offersSent: number; // giver-initiated offers created
+    accepted: number;
+    referralsPosted: number;
+    completed: number;
   };
+  /** Referrals open right now, by stage. */
+  open: { requested: number; offered: number; accepted: number; referralPosted: number };
+  /** Referrals that have waited too long in a stage. waitingOn is the person who has to act. */
+  stuck: {
+    total: number;
+    items: Array<{ stage: StuckStage; role: string; company: string; waitingDays: number; waitingOn: "professional" | "candidate" }>;
+  };
+  /** Last 30 days, by when the referral was created. Null when there is nothing to measure. */
+  health: {
+    created30d: number;
+    acceptedShare: number | null; // percent of referrals that reached accepted
+    completedShare: number | null; // percent of accepted referrals that were confirmed
+    avgHoursToAccept: number | null;
+  };
+  /** People who can refer: verified work email, still fresh. */
+  supply: {
+    verifiedGivers: number;
+    newlyVerified: number;
+    openToReferrals: number;
+    companiesCovered: number;
+    openRoles: number; // postings from the last 30 days at covered companies
+  };
+  /** Companies members asked about ("Notify me") that have no verified professional yet. */
+  coverageGaps: Array<{ company: string; interested: number }>;
   members: {
     newSignups: number;
     newSignupList: Array<{ name: string; title: string; company: string }>;
   };
-  jobs: {
-    addedYesterday: number; // postings first stored yesterday, ProxNet companies only
-    topCompanies: Array<{ company: string; count: number }>;
-    scraperFailures: Array<{ company: string; provider: string; notes: string }>;
-  };
-  referrals: {
-    threadsStarted: number;
-    messagesSent: number;
-    stalledThreads: Array<{ company: string; role: string; waitingHours: number }>;
-  };
-  jobAnalyses: {
-    total: number; // analyses run yesterday for ProxNet companies
-    companies: Array<{ company: string; analyses: number; users: number }>;
-  };
+  /** Scraper problems, for companies that have a verified professional only. */
+  scraperFailures: Array<{ company: string; provider: string; notes: string }>;
 }
 
 /**
@@ -77,9 +93,14 @@ export function getPreviousDayIstBounds(referenceDate = new Date()): {
   };
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const STUCK_AFTER_DAYS: Record<StuckStage, number> = { requested: 3, offered: 3, accepted: 5, referral_posted: 3 };
+const key = (name: string | null | undefined) => (name ?? "").trim().toLowerCase();
+const pct = (num: number, den: number) => (den > 0 ? Math.round((num / den) * 100) : null);
+
 /**
- * Gathers the previous day's metrics for ProxNet companies and referrals only.
- * Competitor, wallet, notification and moderation counts are intentionally excluded.
+ * Gathers the previous day's referral metrics: the funnel, what is stuck, how healthy the pipeline is,
+ * who can refer, and where members want referrals but nobody can give them yet.
  */
 export async function generateDailyAdminDigestData(
   supabase: SupabaseClient,
@@ -87,191 +108,159 @@ export async function generateDailyAdminDigestData(
 ): Promise<DailyDigestReport> {
   const bounds = getPreviousDayIstBounds(referenceDate);
   const { startUtcIso, endUtcIso } = bounds;
+  const now = referenceDate.getTime();
+  const since30 = new Date(now - 30 * DAY_MS).toISOString();
+  const freshCutoff = new Date(now - WORK_EMAIL_REVERIFY_DAYS * DAY_MS).toISOString();
+  const inDay = (iso: string | null | undefined) => !!iso && iso >= startUtcIso && iso <= endUtcIso;
 
-  // 1. MEMBERS & NETWORK COMPANIES
-  const { data: allUsers } = await supabase
+  // 1. REFERRAL REQUESTS: everything open, plus anything created in the last 30 days.
+  const cols = "status, direction, company, role_title, created_at, accepted_at, posted_at, completed_at";
+  const [{ data: openRows }, { data: recentRows }] = await Promise.all([
+    supabase.from("referral_requests").select(cols).in("status", ["requested", "offered", "accepted", "referral_posted"]).limit(5000),
+    supabase.from("referral_requests").select(cols).gte("created_at", since30).limit(10000),
+  ]);
+  type Row = {
+    status: string;
+    direction: string | null;
+    company: string;
+    role_title: string | null;
+    created_at: string;
+    accepted_at: string | null;
+    posted_at: string | null;
+    completed_at: string | null;
+  };
+  const openList = (openRows ?? []) as Row[];
+  const recent = (recentRows ?? []) as Row[];
+
+  // Yesterday's events. Rows older than 30 days can still have been accepted or completed yesterday.
+  const { data: touchedRows } = await supabase
+    .from("referral_requests")
+    .select(cols)
+    .or(
+      `and(accepted_at.gte.${startUtcIso},accepted_at.lte.${endUtcIso}),and(posted_at.gte.${startUtcIso},posted_at.lte.${endUtcIso}),and(completed_at.gte.${startUtcIso},completed_at.lte.${endUtcIso})`
+    )
+    .limit(5000);
+  const touched = (touchedRows ?? []) as Row[];
+
+  const funnel = {
+    requestsSent: recent.filter((r) => r.direction !== "giver_initiated" && inDay(r.created_at)).length,
+    offersSent: recent.filter((r) => r.direction === "giver_initiated" && inDay(r.created_at)).length,
+    accepted: touched.filter((r) => inDay(r.accepted_at)).length,
+    referralsPosted: touched.filter((r) => inDay(r.posted_at)).length,
+    completed: touched.filter((r) => inDay(r.completed_at)).length,
+  };
+
+  const open = {
+    requested: openList.filter((r) => r.status === "requested").length,
+    offered: openList.filter((r) => r.status === "offered").length,
+    accepted: openList.filter((r) => r.status === "accepted").length,
+    referralPosted: openList.filter((r) => r.status === "referral_posted").length,
+  };
+
+  // 2. STUCK: waiting longer than the reminder schedule expects. Longest wait first.
+  const stuckAll = openList
+    .map((r) => {
+      const stage = r.status as StuckStage;
+      const since = stage === "accepted" ? r.accepted_at ?? r.created_at : stage === "referral_posted" ? r.posted_at ?? r.created_at : r.created_at;
+      const waitingDays = Math.floor((now - new Date(since).getTime()) / DAY_MS);
+      const waitingOn: "professional" | "candidate" =
+        stage === "offered" || stage === "referral_posted" ? "candidate" : "professional";
+      return { stage, role: r.role_title?.trim() || "a role", company: r.company, waitingDays, waitingOn };
+    })
+    .filter((r) => r.waitingDays >= STUCK_AFTER_DAYS[r.stage])
+    .sort((a, b) => b.waitingDays - a.waitingDays);
+
+  // 3. PIPELINE HEALTH over 30 days.
+  const considered = recent.filter((r) => r.status !== "withdrawn");
+  const acceptedRows = considered.filter((r) => !!r.accepted_at);
+  const hoursToAccept = acceptedRows.map((r) => (new Date(r.accepted_at as string).getTime() - new Date(r.created_at).getTime()) / 3600000);
+  const health = {
+    created30d: considered.length,
+    acceptedShare: pct(acceptedRows.length, considered.length),
+    completedShare: pct(acceptedRows.filter((r) => r.status === "completed").length, acceptedRows.length),
+    avgHoursToAccept: hoursToAccept.length ? Math.round(hoursToAccept.reduce((a, b) => a + b, 0) / hoursToAccept.length) : null,
+  };
+
+  // 4. SUPPLY: professionals with a fresh work-email verification.
+  const { data: givers } = await supabase
     .from("users")
-    .select("id, full_name, company, job_title, created_at")
-    .eq("is_active", true);
+    .select("company, work_email_verified_at, open_to_referrals")
+    .eq("is_active", true)
+    .eq("is_blocked", false)
+    .not("company", "is", null)
+    .gte("work_email_verified_at", freshCutoff)
+    .limit(20000);
+  const coveredKeys = new Set<string>();
+  for (const g of givers ?? []) if (key(g.company as string)) coveredKeys.add(key(g.company as string));
 
-  const activeUsers = allUsers || [];
-  const networkCompaniesMap = new Map<string, string>(); // key -> display name
-  for (const u of activeUsers) {
-    const raw = u.company?.trim();
-    if (raw && isValidEnterprise(raw)) {
-      const key = normalizeCompanyName(raw);
-      if (!networkCompaniesMap.has(key)) networkCompaniesMap.set(key, raw);
-    }
-  }
-  const networkKeys = new Set(networkCompaniesMap.keys());
-
-  const priorCompanyKeys = new Set(
-    activeUsers
-      .filter((u) => u.created_at < startUtcIso)
-      .map((u) => normalizeCompanyName(u.company || ""))
-      .filter((c) => isValidEnterprise(c))
-  );
-  const newCompanyNames: string[] = [];
-  for (const u of activeUsers) {
-    const key = normalizeCompanyName(u.company || "");
-    if (key && isValidEnterprise(key) && !priorCompanyKeys.has(key)) {
-      if (u.created_at >= startUtcIso && u.created_at <= endUtcIso) {
-        newCompanyNames.push(u.company!.trim());
-        priorCompanyKeys.add(key);
-      }
-    }
-  }
-
-  const signupsYesterday = activeUsers.filter(
-    (u) => u.created_at >= startUtcIso && u.created_at <= endUtcIso
-  );
-
-  // 2. JOBS (ProxNet companies only)
-  const { data: jobsYesterdayRaw } = await supabase
+  const { data: recentJobs } = await supabase
     .from("scraped_jobs")
-    .select("company, created_at")
-    .gte("created_at", startUtcIso)
-    .lte("created_at", endUtcIso);
+    .select("company")
+    .gte("posted_at", since30)
+    .limit(50000);
+  const openRoles = (recentJobs ?? []).filter((j) => coveredKeys.has(key(j.company as string))).length;
 
-  const jobsYesterday = (jobsYesterdayRaw || []).filter(
-    (j) => j.company && networkKeys.has(normalizeCompanyName(j.company))
-  );
+  const supply = {
+    verifiedGivers: (givers ?? []).length,
+    newlyVerified: (givers ?? []).filter((g) => inDay(g.work_email_verified_at as string)).length,
+    openToReferrals: (givers ?? []).filter((g) => g.open_to_referrals).length,
+    companiesCovered: coveredKeys.size,
+    openRoles,
+  };
 
-  const jobsCountByCompany: Record<string, number> = {};
-  for (const j of jobsYesterday) {
-    jobsCountByCompany[j.company] = (jobsCountByCompany[j.company] || 0) + 1;
+  // 5. COVERAGE GAPS: companies members asked about that still have nobody who can refer.
+  const { data: interest } = await supabase.from("company_interest").select("company_key, company").limit(10000);
+  const gapAgg = new Map<string, { company: string; interested: number }>();
+  for (const i of interest ?? []) {
+    const k = key(i.company_key as string);
+    if (!k || coveredKeys.has(k)) continue;
+    const agg = gapAgg.get(k) ?? { company: (i.company as string) || k, interested: 0 };
+    agg.interested += 1;
+    gapAgg.set(k, agg);
   }
-  const topCompanies = Object.entries(jobsCountByCompany)
-    .map(([company, count]) => ({ company, count }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 5);
+  const coverageGaps = Array.from(gapAgg.values()).sort((a, b) => b.interested - a.interested).slice(0, 5);
 
-  const { data: allJobCompanies } = await supabase.from("scraped_jobs").select("company");
-  const companiesWithLiveJobs = new Set(
-    (allJobCompanies || [])
-      .map((j) => normalizeCompanyName(j.company || ""))
-      .filter((k) => k && networkKeys.has(k))
-  ).size;
+  // 6. MEMBERS: new signups yesterday.
+  const { data: signups } = await supabase
+    .from("users")
+    .select("full_name, company, job_title")
+    .eq("is_active", true)
+    .gte("created_at", startUtcIso)
+    .lte("created_at", endUtcIso)
+    .limit(500);
 
-  // 3. SCRAPER FAILURES (ProxNet companies only)
-  const { data: atsConfigs } = await supabase
-    .from("company_ats_config")
-    .select("company_name, provider, scrape_notes");
-  const scraperFailures = (atsConfigs || [])
-    .filter((c) => networkKeys.has(normalizeCompanyName(c.company_name || "")))
+  // 7. SCRAPER FAILURES: only where a verified professional could act on the roles.
+  const { data: atsConfigs } = await supabase.from("company_ats_config").select("company_name, provider, scrape_notes");
+  const scraperFailures = (atsConfigs ?? [])
+    .filter((c) => coveredKeys.has(key(c.company_name as string)))
     .filter((c) => {
-      const notes = (c.scrape_notes || "").toLowerCase();
+      const notes = ((c.scrape_notes as string) || "").toLowerCase();
       return notes.includes("fail") || notes.includes("error") || c.provider === "error";
     })
     .map((c) => ({
       company: c.company_name as string,
       provider: c.provider as string,
-      notes: (c.scrape_notes || "").slice(0, 100),
-    }));
-
-  // 4. REFERRALS
-  const { data: threadsYesterday } = await supabase
-    .from("job_threads")
-    .select("id")
-    .gte("created_at", startUtcIso)
-    .lte("created_at", endUtcIso);
-
-  const { data: messagesYesterday } = await supabase
-    .from("job_messages")
-    .select("id")
-    .gte("created_at", startUtcIso)
-    .lte("created_at", endUtcIso);
-
-  // Stalled: active thread, only the initial message, waiting 24h to 300h with no reply
-  const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-  const threeHundredHoursAgo = new Date(Date.now() - 300 * 60 * 60 * 1000).toISOString();
-  const { data: olderActiveThreads } = await supabase
-    .from("job_threads")
-    .select("id, post_id")
-    .eq("status", "active")
-    .lte("created_at", twentyFourHoursAgo)
-    .gte("created_at", threeHundredHoursAgo)
-    .limit(20);
-
-  const stalledThreads: Array<{ company: string; role: string; waitingHours: number }> = [];
-  for (const ot of olderActiveThreads || []) {
-    const { data: msgs } = await supabase
-      .from("job_messages")
-      .select("created_at")
-      .eq("thread_id", ot.id)
-      .order("created_at", { ascending: true });
-
-    if (msgs && msgs.length === 1) {
-      const waitingHours = Math.round((Date.now() - new Date(msgs[0].created_at).getTime()) / (1000 * 60 * 60));
-      let company = "Company";
-      let role = "Role";
-      if (ot.post_id) {
-        const { data: p } = await supabase
-          .from("job_posts")
-          .select("company, role")
-          .eq("id", ot.post_id)
-          .maybeSingle();
-        if (p) {
-          company = p.company || company;
-          role = p.role || role;
-        }
-      }
-      stalledThreads.push({ company, role, waitingHours });
-    }
-  }
-
-  // 5. JOB ANALYSES (ProxNet companies only, previous IST day)
-  const { data: analysesRaw } = await supabase
-    .from("job_analyses")
-    .select("company, company_key, user_id")
-    .gte("created_at", startUtcIso)
-    .lte("created_at", endUtcIso)
-    .limit(10000);
-
-  const analysisAgg = new Map<string, { company: string; analyses: number; users: Set<string> }>();
-  for (const r of analysesRaw || []) {
-    const name = ((r.company as string | null) ?? "").trim();
-    if (!name || !networkKeys.has(normalizeCompanyName(name))) continue;
-    const key = r.company_key as string;
-    const agg = analysisAgg.get(key) ?? { company: name, analyses: 0, users: new Set<string>() };
-    agg.analyses += 1;
-    agg.users.add(r.user_id as string);
-    analysisAgg.set(key, agg);
-  }
-  const analysisCompanies = Array.from(analysisAgg.values())
-    .map((a) => ({ company: a.company, analyses: a.analyses, users: a.users.size }))
-    .sort((a, b) => b.analyses - a.analyses);
+      notes: ((c.scrape_notes as string) || "").slice(0, 100),
+    }))
+    .slice(0, 5);
 
   return {
     dateStr: bounds.dateStr,
     period: bounds,
-    network: {
-      totalCompanies: networkCompaniesMap.size,
-      newCompanies: newCompanyNames.length,
-      newCompanyNames,
-      companiesWithLiveJobs,
-    },
+    funnel,
+    open,
+    stuck: { total: stuckAll.length, items: stuckAll.slice(0, 8) },
+    health,
+    supply,
+    coverageGaps,
     members: {
-      newSignups: signupsYesterday.length,
-      newSignupList: signupsYesterday.map((u) => ({
-        name: u.full_name || "Member",
-        title: u.job_title || "",
-        company: u.company || "",
+      newSignups: (signups ?? []).length,
+      newSignupList: (signups ?? []).slice(0, 8).map((u) => ({
+        name: (u.full_name as string) || "Member",
+        title: (u.job_title as string) || "",
+        company: (u.company as string) || "",
       })),
     },
-    jobs: {
-      addedYesterday: jobsYesterday.length,
-      topCompanies,
-      scraperFailures: scraperFailures.slice(0, 8),
-    },
-    referrals: {
-      threadsStarted: threadsYesterday?.length || 0,
-      messagesSent: messagesYesterday?.length || 0,
-      stalledThreads: stalledThreads.slice(0, 5),
-    },
-    jobAnalyses: {
-      total: analysisCompanies.reduce((n, c) => n + c.analyses, 0),
-      companies: analysisCompanies.slice(0, 10),
-    },
+    scraperFailures,
   };
 }

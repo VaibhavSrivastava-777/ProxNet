@@ -13,6 +13,11 @@ export async function getMemberCompanyKeys(supabase: SupabaseClient): Promise<Se
   );
 }
 
+/** True when at least one ProxNet member lists this company. Non-member companies are never scraped. */
+export async function isMemberCompany(supabase: SupabaseClient, companyName: string): Promise<boolean> {
+  return (await getMemberCompanyKeys(supabase)).has(companyName.trim().toLowerCase());
+}
+
 export interface StoredJobRef {
   url: string;
   title: string;

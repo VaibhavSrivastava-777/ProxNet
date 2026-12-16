@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getMemberCompanyKeys } from "@/lib/jobs/scrape-scope";
 import { STRATEGIES, stripHtml } from "@/lib/scrape-strategies";
 import { isJobEligible, cleanJobTitle, normalizeJobTitle, normalizeJobUrl, isSameCompany as matchSameCompany } from "@/lib/jobs/job-filters";
 import { discoverCompetitorsForCompany } from "@/lib/competitors/discover-competitors";
@@ -182,10 +183,14 @@ export async function POST(request: Request) {
       if (targetBoards.length >= 25) break; // Limit to 25 boards for sub-3s parallel execution
     }
 
+    // Only ProxNet member companies are crawled. Other companies are out of scope.
+    const memberKeys = await getMemberCompanyKeys(supabase);
+    const memberBoards = targetBoards.filter((b) => memberKeys.has(b.company.trim().toLowerCase()));
+
     // 3. LIVE INDEPENDENT ATS CRAWL: Query external ATS APIs concurrently
     const liveScrapedJobs: LiveScrapedItem[] = [];
 
-    const crawlPromises = targetBoards.map(async (board) => {
+    const crawlPromises = memberBoards.map(async (board) => {
       const strategy = STRATEGIES[board.provider];
       if (!strategy) return;
 

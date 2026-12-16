@@ -3,8 +3,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getAdminSession } from "@/lib/admin-session";
 import { STRATEGIES } from "@/lib/scrape-strategies";
 import { isJobEligible, normalizeJobUrl, normalizeJobTitle } from "@/lib/jobs/job-filters";
-import { mapAllNetworkCompetitors } from "@/lib/competitors/discover-competitors";
-import { batchValidateCompetitors } from "@/lib/competitors/validate-competitor-ats";
 import { fetchAllStoredJobsForCompany, getMemberCompanyKeys } from "@/lib/jobs/scrape-scope";
 
 export const maxDuration = 60;
@@ -44,33 +42,10 @@ async function handleScrape(request: Request) {
   const supabase = createAdminClient();
   const openaiKey = process.env.OPENAI_API_KEY;
 
-  const runDiscovery = url.searchParams.get("discover") === "true";
   const limitParam = parseInt(url.searchParams.get("limit") || "15", 10);
   const companyFilter = url.searchParams.get("company");
 
-  // Step 1: Optional on-the-fly competitor discovery & ATS validation pass
-  if (runDiscovery) {
-    try {
-      console.log("[scrape-network-and-competitors] Running competitor discovery pass...");
-      const { networkCompanies, competitorMap } = await mapAllNetworkCompetitors(supabase, openaiKey);
-      
-      const toValidate: Array<{ competitorName: string; parentCompany?: string }> = [];
-      for (const [parent, comps] of competitorMap.entries()) {
-        for (const comp of comps) {
-          toValidate.push({ competitorName: comp, parentCompany: parent });
-        }
-      }
-      
-      if (toValidate.length > 0) {
-        // Validate up to 10 unvalidated competitors per discovery pass
-        await batchValidateCompetitors(supabase, toValidate.slice(0, 10), 3);
-      }
-    } catch (err: any) {
-      console.warn("[scrape-network-and-competitors] Discovery pass notice:", err.message);
-    }
-  }
-
-  // Step 1B: Ensure all pioneer/new ProxNet member companies from users exist in company_ats_config
+  // Ensure all pioneer/new ProxNet member companies from users exist in company_ats_config
   try {
     const { data: networkUsers } = await supabase
       .from("users")
