@@ -10,7 +10,7 @@ import { OfferSheet } from "@/components/referrals/OfferSheet";
 import { PostAcceptChecklist } from "@/components/referrals/PostAcceptChecklist";
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { WorkEmailVerification } from "@/components/verification/WorkEmailVerification";
@@ -93,6 +93,10 @@ type Hub = { balance: number; verified: boolean; creditCost: number; asSeeker: R
 type Tab = "jobs" | "refer" | "companies" | "activity";
 type ActivitySection = "for-you" | "sent";
 type Notice = { kind: "ok" | "err"; text: string };
+
+/** How long a tab must have been away before coming back refreshes it. */
+const TAB_REFRESH_AFTER_MS = 20_000;
+const nowMs = () => Date.now();
 
 const STATUS_TEXT: Record<Req["status"], string> = {
   requested: "Waiting for a response",
@@ -198,7 +202,25 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
   };
   const tab: Tab = pickedTab ?? (hub?.verified ? "refer" : "jobs");
-  const setTab = setPickedTab;
+  // Returning to a tab after a while refreshes it quietly: the old content stays on screen until new data lands.
+  const lastLeft = useRef<Partial<Record<Tab, number>>>({});
+  const [ticks, setTicks] = useState<Record<Tab, number>>({ jobs: 0, refer: 0, companies: 0, activity: 0 });
+  const setTab = (next: Tab) => {
+    const now = nowMs();
+    lastLeft.current[tab] = now;
+    const left = lastLeft.current[next];
+    if (next !== tab && left && now - left > TAB_REFRESH_AFTER_MS) {
+      setTicks((t) => ({ ...t, [next]: t[next] + 1 }));
+      loadHub();
+      if (next === "companies") {
+        fetch("/api/referrals/companies", { cache: "no-store" })
+          .then((r) => r.json())
+          .then((j) => setCompanies(j.companies ?? []))
+          .catch(() => {});
+      }
+    }
+    setPickedTab(next);
+  };
   // Tabs stay mounted once opened (just hidden), so going back to one shows it instantly instead of refetching.
   const [visitedExtra, setVisitedExtra] = useState<Set<Tab>>(() => new Set());
   const visited = new Set<Tab>([...visitedExtra, tab]);
@@ -275,6 +297,7 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
       {visited.has("jobs") && (
         <KeepAlive active={tab === "jobs"}>
           <MatchesFeed
+            refreshKey={ticks.jobs}
             onOpenActivity={() => setTab("activity")}
             onSent={(text) => {
               setNotice({ kind: "ok", text });
@@ -291,6 +314,7 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
           {hub?.verified && (
             <>
               <GiverQueue
+                refreshKey={ticks.refer}
                 onOffered={(text) => {
                   setNotice({ kind: "ok", text });
                   loadHub();
@@ -323,6 +347,7 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
       {visited.has("companies") && (
         <KeepAlive active={tab === "companies"}>
         <FindReferral
+          refreshKey={ticks.companies}
           balance={hub?.balance ?? 0}
           creditsOn={creditsOn}
           canRequest={true}
@@ -656,6 +681,7 @@ function CompanyBrowse({
   creditsOn,
   canRequest,
   busyId,
+  refreshKey = 0,
   companies,
   selected,
   onSelect,
@@ -668,6 +694,7 @@ function CompanyBrowse({
   creditsOn: boolean;
   canRequest: boolean;
   busyId: string | null;
+  refreshKey?: number;
   companies: Company[] | null;
   selected: Company | null;
   onSelect: (company: Company | null) => void;
@@ -693,6 +720,25 @@ function CompanyBrowse({
       })
       .catch(() => setGivers([]));
   }, [selected, verifiedOnly]);
+
+  // Background refresh when the tab is reopened: keeps the current list on screen until new data lands.
+  useEffect(() => {
+    if (!selected || refreshKey === 0) return;
+    let cancelled = false;
+    fetch(`/api/referrals/givers?company=${encodeURIComponent(selected.name)}${verifiedOnly ? "" : "&all=1"}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => {
+        if (cancelled) return;
+        setGivers(j.givers ?? []);
+        setJoiningSoon(j.unverifiedCount ?? 0);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // Only the key should retrigger this; selection changes are handled by the effect above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey]);
 
   if (!selected) {
     if (companies === null) return <SkeletonList />;

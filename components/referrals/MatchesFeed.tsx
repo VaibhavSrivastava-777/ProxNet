@@ -39,7 +39,7 @@ const matchKey = (m: Match) => `${m.company.toLowerCase()}|${m.title.toLowerCase
  * Jobs home for someone looking: every role with the professionals at that company, verified or not,
  * and one action. Verified people can refer you now; unverified ones cannot yet, so the action is "Notify me".
  */
-export function MatchesFeed({ onSent, onOpenActivity }: { onSent: (text: string) => void; onOpenActivity?: () => void }) {
+export function MatchesFeed({ onSent, onOpenActivity, refreshKey = 0 }: { onSent: (text: string) => void; onOpenActivity?: () => void; refreshKey?: number }) {
   const [feed, setFeed] = useState<Feed | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -67,6 +67,24 @@ export function MatchesFeed({ onSent, onOpenActivity }: { onSent: (text: string)
       cancelled = true;
     };
   }, []);
+
+  // Background refresh when the tab is reopened. Skipped once the person has paged further, so the list never shrinks.
+  const loadedCount = feed?.matches.length ?? 0;
+  useEffect(() => {
+    if (refreshKey === 0 || loadedCount > PAGE) return;
+    let cancelled = false;
+    fetch(`/api/referrals/matches?limit=${PAGE}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((j: Feed) => {
+        if (!cancelled) setFeed(j);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // Only a new refresh key should retrigger this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey]);
 
   const loadMore = async () => {
     if (!feed) return;
