@@ -1,7 +1,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fitFor } from "@/lib/fit/score";
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { getExcludedGiverIds, normalizeCompany, ROLE_WINDOW_DAYS } from "@/lib/referrals";
-import { buildRoleText, embedRoles, fitForCandidate, MIN_FIT_PERCENT } from "@/lib/referrals-fit";
+import { buildRoleText, embedRoles, MIN_FIT_PERCENT } from "@/lib/referrals-fit";
 import { getGiverSignals, replyTimeLabel } from "@/lib/referral-signals";
 import { escapeLike } from "@/lib/supabase/escape-like";
 import { WORK_EMAIL_REVERIFY_DAYS } from "@/lib/work-email-freshness";
@@ -48,7 +49,7 @@ export async function getMatchesForSeeker(seekerId: string, opts: { offset?: num
 
   const { data: seeker } = await supabase
     .from("users")
-    .select("company, referral_embedding, resume_url, resume_text")
+    .select("company, referral_embedding, resume_url, resume_text, job_title, tags, about")
     .eq("id", seekerId)
     .single();
   const seekerCompany = normalizeCompany(seeker?.company);
@@ -173,7 +174,14 @@ export async function getMatchesForSeeker(seekerId: string, opts: { offset?: num
       location: (j.location as string | null) ?? null,
       url: (j.url as string | null) ?? null,
       postedAt: (j.posted_at as string | null) ?? null,
-      fit: seekerEmbedding ? fitForCandidate(roleEmbeddings.get(j.id as string) ?? null, seekerEmbedding) : null,
+      fit: seekerEmbedding
+        ? fitFor({
+            roleEmbedding: roleEmbeddings.get(j.id as string) ?? null,
+            candidateEmbedding: seekerEmbedding,
+            candidate: { title: seeker?.job_title, tags: seeker?.tags, summary: seeker?.about, resumeText: seeker?.resume_text },
+            role: { title: (j.title as string) ?? "", description: j.description as string | null },
+          })
+        : null,
       insiderCount: ids.length,
       people: [...(verifiedPeople.get(key) ?? []), ...(unverifiedByCompany.get(key) ?? [])].slice(0, 3),
       replyTime: replyTimeLabel(median),

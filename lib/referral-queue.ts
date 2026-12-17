@@ -1,7 +1,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fitFor } from "@/lib/fit/score";
 import { escapeLike } from "@/lib/supabase/escape-like";
 import { normalizeCompany, ROLE_WINDOW_DAYS, getCompanyDirectory } from "@/lib/referrals";
-import { buildRoleText, embedRoles, fitForCandidate, MIN_FIT_PERCENT } from "@/lib/referrals-fit";
+import { buildRoleText, embedRoles, MIN_FIT_PERCENT } from "@/lib/referrals-fit";
 import { cardSkills, cardSummary } from "@/lib/referrals-card";
 import { tenureLabel } from "@/lib/referral-signals";
 import { getCompanyOfferBlocks, normalizeRole } from "@/lib/referral-offers";
@@ -96,7 +97,15 @@ export async function getReferralQueue(giverId: string, company: string) {
     const titleKey = normalizeRole(j.title as string);
     const ranked = pool
       .filter((p) => !blocks.offered.has(`${p.id}|${titleKey}`) && !blocks.settled.has(p.id as string))
-      .map((p) => ({ p, fit: fitForCandidate(roleEmb, p.referral_embedding) }))
+      .map((p) => ({
+        p,
+        fit: fitFor({
+          roleEmbedding: roleEmb,
+          candidateEmbedding: p.referral_embedding,
+          candidate: { title: p.job_title, tags: p.tags, summary: p.anonymous_summary },
+          role: { title: (j.title as string) ?? "", description: j.description as string | null },
+        }),
+      }))
       .filter((x) => x.fit !== null && x.fit >= MIN_FIT_PERCENT)
       .sort((a, b) => (b.fit as number) - (a.fit as number));
     return {

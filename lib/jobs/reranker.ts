@@ -1,3 +1,5 @@
+import { createHash } from "crypto";
+import { createAdminClient } from "@/lib/supabase/admin";
 import {
   detectCandidateDiscipline,
   detectFunctionalDiscipline,
@@ -72,7 +74,7 @@ export function getMatchLabel(score: number): "Strong Match" | "Good Match" | "M
  * Stage 2 Reranker: Evaluates candidate profile vs candidate jobs with deterministic
  * discipline, skill coverage (Method 1), and quality guardrails around gpt-4o-mini.
  */
-export async function rerankJobsForCandidate(
+async function rerankUncached(
   candidate: CandidateProfile,
   jobs: JobToRerank[]
 ): Promise<Map<string, RerankedJobResult>> {
@@ -335,5 +337,100 @@ Each reason MUST be 1 clear, punchy sentence explaining the key alignment or mis
     }
   }
 
+  return results;
+}
+
+// ---- Persistent cache (table job_fit_cache) ----
+// Bump when the scoring prompt or guardrails change, so old scores are not reused.
+const RERANK_VERSION = "1";
+const DB_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const FALLBACK_REASONS = ["Evaluated using standard profile similarity.", "Profile evaluation completed."];
+
+const sha = (text: string) => createHash("sha1").update(text).digest("hex").slice(0, 16);
+
+function profileHash(c: CandidateProfile): string {
+  return sha(
+    JSON.stringify([
+      RERANK_VERSION,
+      c.job_title,
+      c.about,
+      c.professional_bio,
+      (c.resume_text ?? "").slice(0, 1500),
+      c.tags,
+      c.profile_digest?.skills,
+      c.profile_digest?.summary,
+      c.profile_digest?.experienceYears,
+    ])
+  );
+}
+
+const jobHash = (j: JobToRerank) => sha(`${j.title}|${(j.description ?? "").slice(0, 600)}`);
+
+/**
+ * Scores jobs for a candidate. Scores already computed for the same profile and posting come from the database;
+ * only the rest are scored, then saved. If the table is missing or a query fails, it scores everything as before.
+ */
+export async function rerankJobsForCandidate(
+  candidate: CandidateProfile,
+  jobs: JobToRerank[]
+): Promise<Map<string, RerankedJobResult>> {
+  const userId = candidate.id;
+  if (!userId || jobs.length === 0) return rerankUncached(candidate, jobs);
+
+  const pHash = profileHash(candidate);
+  const jHashes = new Map(jobs.map((j) => [j.id, jobHash(j)]));
+  const results = new Map<string, RerankedJobResult>();
+
+  try {
+    const supabase = createAdminClient();
+    const since = new Date(Date.now() - DB_CACHE_TTL_MS).toISOString();
+    const { data } = await supabase
+      .from("job_fit_cache")
+      .select("job_id, job_hash, score, label, reason, skills")
+      .eq("user_id", userId)
+      .eq("profile_hash", pHash)
+      .gte("created_at", since)
+      .in("job_id", jobs.map((j) => j.id));
+    for (const row of data ?? []) {
+      if (jHashes.get(row.job_id as string) !== row.job_hash) continue;
+      results.set(row.job_id as string, {
+        id: row.job_id as string,
+        score: row.score as number,
+        label: row.label as RerankedJobResult["label"],
+        reason: row.reason as string,
+        skillsAlignment: (row.skills as SkillAlignmentResult | null) ?? undefined,
+      });
+    }
+  } catch (err) {
+    console.warn("[Reranker] Score cache unavailable:", err instanceof Error ? err.message : err);
+  }
+
+  const remaining = jobs.filter((j) => !results.has(j.id));
+  if (remaining.length === 0) return results;
+
+  const fresh = await rerankUncached(candidate, remaining);
+  for (const [id, r] of fresh) results.set(id, r);
+
+  // Save real evaluations only, not the fallbacks used when the model was unavailable.
+  const rows = Array.from(fresh.values())
+    .filter((r) => !FALLBACK_REASONS.includes(r.reason) && !r.reason.startsWith("Evaluated with skill coverage ratio"))
+    .map((r) => ({
+      user_id: userId,
+      job_id: r.id,
+      profile_hash: pHash,
+      job_hash: jHashes.get(r.id) ?? "",
+      score: r.score,
+      label: r.label,
+      reason: r.reason,
+      skills: r.skillsAlignment ?? null,
+      created_at: new Date().toISOString(),
+    }));
+  if (rows.length > 0) {
+    try {
+      await createAdminClient().from("job_fit_cache").upsert(rows, { onConflict: "user_id,job_id" });
+    } catch (err) {
+      console.warn("[Reranker] Could not save scores:", err instanceof Error ? err.message : err);
+    }
+  }
   return results;
 }

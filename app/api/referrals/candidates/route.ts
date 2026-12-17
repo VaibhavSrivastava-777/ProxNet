@@ -1,4 +1,5 @@
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
+import { fitFor } from "@/lib/fit/score";
 import { connection, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -6,7 +7,6 @@ import { normalizeCompany, OFFER_EXPIRY_DAYS, ROLE_WINDOW_DAYS } from "@/lib/ref
 import {
   buildRoleText,
   embedRole,
-  fitForCandidate,
   MAX_ROLE_TEXT,
   MIN_FIT_PERCENT,
 } from "@/lib/referrals-fit";
@@ -139,7 +139,12 @@ export async function POST(request: Request) {
       headline: p.job_title || "Professional",
       summary: cardSummary(p.anonymous_summary, [p.company, p.full_name, ...companyNames]),
       skills: cardSkills(p.tags),
-      fit: fitForCandidate(roleEmbedding, p.referral_embedding),
+      fit: fitFor({
+        roleEmbedding,
+        candidateEmbedding: p.referral_embedding,
+        candidate: { title: p.job_title, tags: p.tags, summary: p.anonymous_summary, resumeText: p.resume_text },
+        role: { title: roleTitle, description },
+      }),
       trust: seekerTrustRung({
         hasResume,
         hasLastEmployer: !!p.last_employer?.trim(),
