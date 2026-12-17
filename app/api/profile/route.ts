@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { buildProfileEmbeddingText } from "@/lib/profile-embedding-text";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -176,7 +177,6 @@ export async function PATCH(request: Request) {
   }
 
   if (body.company !== undefined || body.job_title !== undefined || body.about !== undefined || body.resume_text !== undefined) {
-    const finalCompany = body.company !== undefined ? body.company : currentUser?.company;
     const finalTitle = body.job_title !== undefined ? body.job_title : currentUser?.job_title;
     const finalAbout = body.about !== undefined ? body.about : currentUser?.about;
     const finalResume = body.resume_text !== undefined ? body.resume_text : currentUser?.resume_text;
@@ -184,7 +184,8 @@ export async function PATCH(request: Request) {
     const OPENAI_KEY = process.env.OPENAI_API_KEY;
     if (OPENAI_KEY) {
       const denseContext = finalResume ? `Resume: ${finalResume}` : `About: ${finalAbout || "None"}`;
-      const textToEmbed = `Company: ${finalCompany || "None"}\nRole: ${finalTitle || "None"}\n${denseContext}`.slice(0, 8000);
+      // No company name: it would pull people at similar employers together instead of people who do similar work.
+      const textToEmbed = buildProfileEmbeddingText(finalTitle, denseContext);
       try {
         const oaiRes = await fetch("https://api.openai.com/v1/embeddings", {
           method: "POST",

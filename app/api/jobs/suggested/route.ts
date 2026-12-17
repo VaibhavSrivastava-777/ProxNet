@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { buildProfileEmbeddingText } from "@/lib/profile-embedding-text";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -132,7 +133,7 @@ Return ONLY a JSON object with:
     // 2. Generate embedding on-the-fly if not saved yet
     if (!userEmbedding && OPENAI_KEY) {
       const denseContext = userProfile.resume_text ? `Resume: ${userProfile.resume_text}` : `About: ${userProfile.about || "None"}`;
-      const textToEmbed = `Company: ${userProfile.company || "None"}\nRole: ${userProfile.job_title || "None"}\n${denseContext}`.slice(0, 8000);
+      const textToEmbed = buildProfileEmbeddingText(userProfile.job_title, denseContext);
 
       const oaiRes = await fetch("https://api.openai.com/v1/embeddings", {
         method: "POST",

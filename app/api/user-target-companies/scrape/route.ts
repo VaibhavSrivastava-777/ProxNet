@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { buildProfileEmbeddingText } from "@/lib/profile-embedding-text";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getMemberCompanyKeys } from "@/lib/jobs/scrape-scope";
@@ -224,7 +225,7 @@ export async function POST() {
   // 3. Always re-evaluate user embedding from latest resume
   if (openaiKey && userProfile) {
     const denseContext = userProfile.resume_text ? `Resume: ${userProfile.resume_text}` : `About: ${userProfile.about || "None"}`;
-    const textToEmbed = `Company: ${userProfile.company || "None"}\nRole: ${userProfile.job_title || "None"}\n${denseContext}`.slice(0, 8000);
+    const textToEmbed = buildProfileEmbeddingText(userProfile.job_title, denseContext);
 
     const embRes = await fetch("https://api.openai.com/v1/embeddings", {
       method: "POST",

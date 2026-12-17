@@ -73,13 +73,21 @@ Return ONLY a JSON object with these keys:
 {
   "company": string (the hiring company name from the posting, "" if unclear),
   "title": string (the job title),
-  "fitScore": integer 0-100,
+  "fitScore": integer 0-100 (see the scoring guide below),
   "strengths": string[] (up to 4 concrete matches between resume and job),
   "gaps": string[] (up to 4 concrete gaps),
   "missingKeywords": string[] (up to 8 keywords from the job missing in the resume),
   "resumeTips": string[] (up to 3 specific edits to tailor this resume to this job),
   "referralMessage": string (a referral request of at most 280 characters, two or three short sentences, polite and specific to this role. Name the role and one strength from the resume. Use the placeholder [Name] for the employee's name and sign off with ${candidateName || "[Your name]"}. Do not invent facts that are not in the resume.)
 }
+
+Scoring guide for fitScore. Judge only what the resume shows against what the posting requires, and score the lowest band that fits:
+- 85-100: meets nearly all required qualifications and the seniority asked for, in the same function.
+- 70-84: meets most required qualifications; one or two clear gaps, or slightly different seniority.
+- 50-69: related function with real gaps in required skills, domain or seniority.
+- 30-49: partial overlap only; a stretch.
+- 0-29: different function or far from the requirements.
+Do not raise the score for general enthusiasm, well-known employers or buzzwords. Seniority more than one level away from the posting lowers the score by at least one band.
 
 Job posting:
 ${jobText.slice(0, MAX_JOB_TEXT)}
@@ -93,6 +101,8 @@ ${resumeText.slice(0, MAX_RESUME_TEXT)}`;
     body: JSON.stringify({
       model: process.env.ANTHROPIC_MODEL || "claude-haiku-4-5-20251001",
       max_tokens: 1500,
+      // Same resume and job should give the same score, so the number can be compared over time.
+      temperature: 0,
       messages: [{ role: "user", content: prompt }],
     }),
   });

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { buildProfileEmbeddingText } from "@/lib/profile-embedding-text";
 import { getAdminSession } from "@/lib/admin-session";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
 
   for (const user of users) {
     const denseContext = user.resume_text ? `Resume: ${user.resume_text}` : `About: ${user.about || "None"}`;
-    const textToEmbed = `Company: ${user.company || "None"}\nRole: ${user.job_title || "None"}\n${denseContext}`.slice(0, 8000);
+    const textToEmbed = buildProfileEmbeddingText(user.job_title, denseContext);
 
     try {
       const oaiRes = await fetch("https://api.openai.com/v1/embeddings", {

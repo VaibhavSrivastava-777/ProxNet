@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { buildProfileEmbeddingText } from "@/lib/profile-embedding-text";
 import { getAdminSession } from "@/lib/admin-session";
 import { createAdminClient } from "@/lib/supabase/admin";
 // @ts-ignore
@@ -118,7 +119,7 @@ Do NOT include full_name or email. Return only the raw JSON object, no markdown 
 
       // Generate embedding
       const denseContext = extractedText ? `Resume: ${extractedText}` : `About: ${updates.about || "None"}`;
-      const textToEmbed = `Company: ${updates.company || "None"}\nRole: ${updates.job_title || "None"}\n${denseContext}`.slice(0, 8000);
+      const textToEmbed = buildProfileEmbeddingText(updates.job_title, denseContext);
       try {
         const oaiRes = await fetch("https://api.openai.com/v1/embeddings", {
           method: "POST",

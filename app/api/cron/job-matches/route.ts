@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { buildProfileEmbeddingText } from "@/lib/profile-embedding-text";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendNotification } from "@/lib/notifications";
 import { getAdminSession } from "@/lib/admin-session";
@@ -81,7 +82,7 @@ async function handleJobMatches(request: Request) {
     // Generate embedding if missing and resume exists
     if (!userEmbedding && openAiApiKey && hasResume) {
       const denseContext = `Resume: ${user.resume_text}`;
-      const textToEmbed = `Company: ${user.company || "None"}\nRole: ${user.job_title || "None"}\n${denseContext}`.slice(0, 8000);
+      const textToEmbed = buildProfileEmbeddingText(user.job_title, denseContext);
 
       if (textToEmbed.trim().length > 10) {
         try {
