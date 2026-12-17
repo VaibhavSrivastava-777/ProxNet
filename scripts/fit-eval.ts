@@ -5,6 +5,7 @@ dotenv.config({ path: ".env" });
 import { createAdminClient } from "../lib/supabase/admin";
 import { buildRoleText, embedRoles, fitForCandidate, MIN_FIT_PERCENT, FIT_FLOOR, FIT_CEILING } from "../lib/referrals-fit";
 import { parseEmbedding } from "../lib/matching/profile-similarity";
+import { blendFit } from "../lib/fit/score";
 import { atThreshold, auc, histogram, mean, type Scored } from "../lib/fit-metrics";
 
 /**
@@ -34,19 +35,22 @@ async function run() {
   if (rows.length === 0) return;
 
   const seekerIds = Array.from(new Set(rows.map((r) => r.seeker_id as string)));
-  const { data: seekers } = await supabase.from("users").select("id, referral_embedding").in("id", seekerIds);
+  const { data: seekers } = await supabase.from("users").select("id, referral_embedding, job_title, tags, about, resume_text").in("id", seekerIds);
   const embeddingOf = new Map((seekers ?? []).map((u) => [u.id as string, parseEmbedding(u.referral_embedding)]));
+  const profileOf = new Map((seekers ?? []).map((u) => [u.id as string, u]));
 
   // Role text: the matching scraped posting when there is one (title and description), else the title alone.
   const companies = Array.from(new Set(rows.map((r) => (r.company as string).trim())));
   const jobsByCompany = new Map<string, { title: string; description: string | null; role_embedding: unknown }[]>();
+  const descriptionOf = (idx: number) => roleDescriptions[idx];
+  const roleDescriptions: (string | null)[] = [];
   for (const c of companies) {
     const { data } = await supabase.from("scraped_jobs").select("title, description, role_embedding").ilike("company", c).limit(300);
     jobsByCompany.set(c.toLowerCase(), (data ?? []) as { title: string; description: string | null; role_embedding: unknown }[]);
   }
   const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-  const scored: (Scored & { direction: string; hadPosting: boolean })[] = [];
+  const scored: (Scored & { direction: string; hadPosting: boolean; blended: number })[] = [];
   let noEmbedding = 0;
   const pending: { idx: number; text: string }[] = [];
   const roleVectors: (number[] | null)[] = [];
@@ -56,6 +60,7 @@ async function run() {
     const job = (jobsByCompany.get((r.company as string).trim().toLowerCase()) ?? []).find((j) => norm(j.title) === norm(title));
     const cached = job ? parseEmbedding(job.role_embedding) : null;
     roleVectors[idx] = cached;
+    roleDescriptions[idx] = job?.description ?? null;
     if (!cached) pending.push({ idx, text: buildRoleText(title, job?.description ?? null) });
   });
 
@@ -74,7 +79,13 @@ async function run() {
     }
     const title = (r.role_title as string).trim();
     const hadPosting = !!(jobsByCompany.get((r.company as string).trim().toLowerCase()) ?? []).find((j) => norm(j.title) === norm(title));
-    scored.push({ fit, positive: !!r.accepted_at || ["accepted", "referral_posted", "completed"].includes(r.status as string), direction: (r.direction as string) ?? "seeker_initiated", hadPosting });
+    const profile = profileOf.get(r.seeker_id as string);
+    const blended = blendFit(
+      fit,
+      { title: profile?.job_title as string | null, tags: profile?.tags as string[] | null, summary: profile?.about as string | null, resumeText: profile?.resume_text as string | null },
+      { title, description: descriptionOf(idx) }
+    ).fit;
+    scored.push({ blended, fit, positive: !!r.accepted_at || ["accepted", "referral_posted", "completed"].includes(r.status as string), direction: (r.direction as string) ?? "seeker_initiated", hadPosting });
   });
 
   console.log(`Scored: ${scored.length}   Not scorable (no profile or role embedding): ${noEmbedding}`);
@@ -90,6 +101,10 @@ async function run() {
       console.log(`  cutoff ${String(cutoff).padStart(2)}: keeps ${t.kept}, accepted share ${t.precision === null ? "n/a" : (t.precision * 100).toFixed(0) + "%"}, accepted kept ${t.recall === null ? "n/a" : (t.recall * 100).toFixed(0) + "%"}`);
     }
   };
+  // Same referrals, scored two ways. A higher AUC means the score separates accepted from declined better.
+  const asBlend = (set: typeof scored): typeof scored => set.map((s) => ({ ...s, fit: s.blended }));
+  report("All, similarity only (current)", scored);
+  report("All, blended (REFERRAL_FIT_MODE=blend)", asBlend(scored));
   report("All", scored);
   report("Giver-initiated offers", scored.filter((s) => s.direction === "giver_initiated"));
   report("Seeker-initiated requests", scored.filter((s) => s.direction !== "giver_initiated"));

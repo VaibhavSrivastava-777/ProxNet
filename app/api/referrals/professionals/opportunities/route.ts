@@ -1,10 +1,11 @@
 import { connection, NextResponse } from "next/server";
+import { fitFor } from "@/lib/fit/score";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { escapeLike } from "@/lib/supabase/escape-like";
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { ROLE_WINDOW_DAYS } from "@/lib/referrals";
-import { buildRoleText, embedRoles, fitForCandidate, MIN_FIT_PERCENT } from "@/lib/referrals-fit";
+import { buildRoleText, embedRoles, MIN_FIT_PERCENT } from "@/lib/referrals-fit";
 import { parseEmbedding } from "@/lib/matching/profile-similarity";
 
 const MAX_IDS = 12;
@@ -72,7 +73,7 @@ export async function POST(request: Request) {
 
   const { data: people } = await supabase
     .from("users")
-    .select("id, referral_embedding")
+    .select("id, referral_embedding, job_title, tags, anonymous_summary")
     .in("id", ids)
     .eq("is_active", true)
     .eq("is_blocked", false);
@@ -84,7 +85,12 @@ export async function POST(request: Request) {
         id: j.id as string,
         title: j.title as string,
         location: (j.location as string | null) ?? null,
-        fit: fitForCandidate(vectors.get(j.id as string) ?? null, p.referral_embedding),
+        fit: fitFor({
+          roleEmbedding: vectors.get(j.id as string) ?? null,
+          candidateEmbedding: p.referral_embedding,
+          candidate: { title: p.job_title as string | null, tags: p.tags as string[] | null, summary: p.anonymous_summary as string | null },
+          role: { title: j.title as string, description: j.description as string | null },
+        }),
       }))
       .filter((r): r is { id: string; title: string; location: string | null; fit: number } => r.fit !== null && r.fit >= MIN_FIT_PERCENT)
       .sort((a, b) => b.fit - a.fit)
