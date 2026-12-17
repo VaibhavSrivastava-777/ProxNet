@@ -98,6 +98,9 @@ type Notice = { kind: "ok" | "err"; text: string };
 const TAB_REFRESH_AFTER_MS = 20_000;
 const nowMs = () => Date.now();
 
+/** Referrals still in progress. Everything else is history. */
+const ACTIVE_STATUSES: Req["status"][] = ["requested", "offered", "accepted", "referral_posted"];
+
 const STATUS_TEXT: Record<Req["status"], string> = {
   requested: "Waiting for a response",
   offered: "Offer sent. Waiting for a response.",
@@ -111,7 +114,11 @@ const STATUS_TEXT: Record<Req["status"], string> = {
 
 export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
   // Mode switch: the user's choice wins; otherwise verified givers land on "Refer someone".
-  const [pickedTab, setPickedTab] = useState<Tab | null>(null);
+  // /referrals?tab=jobs|refer|companies|activity opens that tab (used by links from Referral history).
+  const tabParam = useSearchParams().get("tab");
+  const [pickedTab, setPickedTab] = useState<Tab | null>(
+    tabParam === "jobs" || tabParam === "refer" || tabParam === "companies" || tabParam === "activity" ? tabParam : null
+  );
   const [activitySection, setActivitySection] = useState<ActivitySection>("for-you");
   const [hub, setHub] = useState<Hub | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -191,9 +198,10 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
   // Offers a giver made to me as a candidate, waiting for my answer.
   const offersForMe = (hub?.asSeeker ?? []).filter((r) => r.direction === "giver_initiated" && r.status === "offered");
   // Offers I sent as a giver (anonymous until the candidate accepts).
-  const offersSent = (hub?.asGiver ?? []).filter((r) => r.direction === "giver_initiated");
+  // Finished referrals (completed, declined, expired, withdrawn) live in Referral history, not here.
+  const offersSent = (hub?.asGiver ?? []).filter((r) => r.direction === "giver_initiated" && ACTIVE_STATUSES.includes(r.status));
   // My own requests, plus accepted offers I received (offers still waiting for me are under For you).
-  const sentToMe = (hub?.asSeeker ?? []).filter((r) => r.status !== "offered");
+  const sentToMe = (hub?.asSeeker ?? []).filter((r) => r.status !== "offered" && ACTIVE_STATUSES.includes(r.status));
 
   const withdraw = (id: string) => setWithdrawId(id);
   const remind = (id: string) => act(id, `/api/referrals/${id}/remind`, undefined, "Reminder sent by notification, push and email.");
