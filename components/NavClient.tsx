@@ -1149,6 +1149,14 @@ export function NavClient({ session, userName, userId, profileComplete = false }
                       >
                         <UserIcon className="h-4 w-4" /> View Profile
                       </Link>
+                      <Link
+                        href="/referrals/history"
+                        onClick={() => setDesktopMenuOpen(false)}
+                        className="w-full text-left px-4 py-2 hover:bg-[var(--color-surface-hover)] flex items-center gap-2 text-sm text-[var(--color-text)] transition-colors cursor-pointer"
+                        style={{ display: "flex", textDecoration: "none" }}
+                      >
+                        <HistoryIcon className="h-4 w-4" /> Referral history
+                      </Link>
                       {SHOW_OTHER_FEATURES && (
                         <Link
                           href="/grow"
@@ -1274,6 +1282,14 @@ export function NavClient({ session, userName, userId, profileComplete = false }
                       style={{ display: "flex", textDecoration: "none" }}
                     >
                       <UserIcon className="h-4 w-4" /> View Profile
+                    </Link>
+                    <Link
+                      href="/referrals/history"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="w-full text-left px-4 py-2 hover:bg-[var(--color-surface-hover)] flex items-center gap-2 text-sm text-[var(--color-text)] transition-colors cursor-pointer"
+                      style={{ display: "flex", textDecoration: "none" }}
+                    >
+                      <HistoryIcon className="h-4 w-4" /> Referral history
                     </Link>
                     {SHOW_OTHER_FEATURES && (
                       <Link
@@ -1698,6 +1714,14 @@ function UserIcon(props: any) {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
       <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z" />
+    </svg>
+  );
+}
+
+function HistoryIcon(props: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6l4 2m6-2a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z" />
     </svg>
   );
 }
