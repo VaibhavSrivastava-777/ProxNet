@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { buildProfileEmbeddingText } from "@/lib/profile-embedding-text";
 import { sendNotification } from "@/lib/notifications";
 import { haversineDistanceMeters } from "@/lib/geo/haversine";
 import { isSameCompany, isIndiaLocation } from "@/lib/jobs/job-filters";
@@ -133,7 +134,7 @@ export async function sendDailyUserDigest(userId: string): Promise<DailyDigestRe
       // Generate embedding if missing and resume exists
       if (!userEmbedding && process.env.OPENAI_API_KEY && hasResume) {
         try {
-          const textToEmbed = `Resume: ${user.resume_text}\nTitle: ${user.job_title || ""}\nCompany: ${user.company || ""}`.slice(0, 8000);
+          const textToEmbed = buildProfileEmbeddingText(user.job_title, `Resume: ${user.resume_text}`);
           const embRes = await fetch("https://api.openai.com/v1/embeddings", {
             method: "POST",
             headers: {

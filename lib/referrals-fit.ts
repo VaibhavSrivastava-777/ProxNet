@@ -10,9 +10,23 @@
  */
 import { cosineSimilarity, parseEmbedding } from "@/lib/matching/profile-similarity";
 
-export const FIT_FLOOR = 0.25; // similarity at or below this is 0%
-export const FIT_CEILING = 0.65; // similarity at or above this is 99%
-export const MIN_FIT_PERCENT = 60; // candidates below this are hidden (PRD B2 default)
+/**
+ * Tunable without a code change once real outcomes are measured (see scripts/fit-eval.ts):
+ * REFERRAL_FIT_FLOOR, REFERRAL_FIT_CEILING (cosine similarity) and REFERRAL_MIN_FIT_PERCENT.
+ * Invalid or out-of-order values fall back to the defaults.
+ */
+function envNumber(name: string, fallback: number, min: number, max: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= min && n <= max ? n : fallback;
+}
+const FLOOR = envNumber("REFERRAL_FIT_FLOOR", 0.25, 0, 1);
+const CEILING = envNumber("REFERRAL_FIT_CEILING", 0.65, 0, 1);
+const BAND_OK = FLOOR < CEILING;
+export const FIT_FLOOR = BAND_OK ? FLOOR : 0.25; // similarity at or below this is 0%
+export const FIT_CEILING = BAND_OK ? CEILING : 0.65; // similarity at or above this is 99%
+export const MIN_FIT_PERCENT = envNumber("REFERRAL_MIN_FIT_PERCENT", 60, 0, 99); // candidates below this are hidden (PRD B2 default)
 
 export const MAX_ROLE_TEXT = 4000;
 

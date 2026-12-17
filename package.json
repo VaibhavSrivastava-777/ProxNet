@@ -10,6 +10,8 @@
     "seed:admin": "npx tsx --env-file=.env.local scripts/seed-admin.ts",
     "seed:ats": "npx tsx --env-file=.env.local scripts/seed-ats.ts",
     "scrape:jobs": "npx tsx scripts/scrape-jobs.ts",
+    "fit:eval": "npx tsx --env-file=.env.local scripts/fit-eval.ts",
+    "backfill:role-embeddings": "npx tsx --env-file=.env.local scripts/backfill-role-embeddings.ts",
     "backfill:bios": "npx tsx --env-file=.env.local scripts/backfill-professional-bios.ts"
   },
   "dependencies": {

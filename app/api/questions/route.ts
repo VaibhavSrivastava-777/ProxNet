@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { buildProfileEmbeddingText } from "@/lib/profile-embedding-text";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { haversineDistanceMeters } from "@/lib/geo/haversine";
@@ -292,7 +293,7 @@ export async function GET(request: Request) {
       const OPENAI_KEY = process.env.OPENAI_API_KEY;
       if (OPENAI_KEY) {
         const denseContext = userRecord.resume_text ? `Resume: ${userRecord.resume_text}` : `About: ${userRecord.about || "None"}`;
-        const textToEmbed = `Company: ${user.company || "None"}\nRole: ${user.job_title || "None"}\n${denseContext}`.slice(0, 8000);
+        const textToEmbed = buildProfileEmbeddingText(user.job_title, denseContext);
         try {
           const oaiRes = await fetch("https://api.openai.com/v1/embeddings", {
             method: "POST",

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAdminSession } from "@/lib/admin-session";
+import { buildRoleText, embedRoles } from "@/lib/referrals-fit";
 import { STRATEGIES } from "@/lib/scrape-strategies";
 import { isJobEligible, normalizeJobUrl, normalizeJobTitle } from "@/lib/jobs/job-filters";
 import { fetchAllStoredJobsForCompany, getMemberCompanyKeys } from "@/lib/jobs/scrape-scope";
@@ -226,6 +227,9 @@ export async function GET(request: Request) {
       "devops", "cloud", "security", "data engineering", "system design"
     ];
 
+    // Referral-fit vector, computed now so scores are ready the first time anyone opens the role.
+    const roleVectors = toProcess.length > 0 ? await embedRoles(toProcess.map((j) => buildRoleText(j.title ?? "", j.description))) : [];
+
     const recordsToUpsert = toProcess.map((job, idx) => {
       const combinedText = `${job.title} ${job.description || ""}`.toLowerCase();
       const matchedKw: string[] = [];
@@ -244,6 +248,7 @@ export async function GET(request: Request) {
         posted_at: job.posted_at || new Date().toISOString(),
         created_at: new Date().toISOString(),
         embedding: embeddingsMap.get(idx) || null,
+        role_embedding: roleVectors[idx] ?? null,
         keywords: matchedKw,
       };
     });
