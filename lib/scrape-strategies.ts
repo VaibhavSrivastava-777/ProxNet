@@ -384,7 +384,7 @@ export const customStrategy: ScrapeStrategy = async (boardUrl, companyName) => {
     const MAX_ATTEMPTS = 4;
     let res: Response | null = null;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-      res = await fetch("https://api.firecrawl.dev/v1/scrape", {
+      res = await fetch("https://api.firecrawl.dev/v2/scrape", {
         method: "POST",
         headers: {
           "Authorization": `Bearer ${firecrawlKey}`,
@@ -451,7 +451,7 @@ export const customStrategy: ScrapeStrategy = async (boardUrl, companyName) => {
     required: ["jobs"]
   };
 
-  const res = await fetch("https://api.firecrawl.dev/v1/extract", {
+  const res = await fetch("https://api.firecrawl.dev/v2/scrape", {
     method: "POST",
     headers: {
       "Authorization": `Bearer ${firecrawlKey}`,
@@ -459,11 +459,8 @@ export const customStrategy: ScrapeStrategy = async (boardUrl, companyName) => {
     },
     body: JSON.stringify({
       url: boardUrl,
-      formats: ["extract"],
-      extract: {
-        prompt,
-        schema
-      }
+      formats: [{ type: "json", prompt, schema }],
+      waitFor: 10000
     }),
     signal: AbortSignal.timeout(300000) // 5 mins
   });
@@ -480,11 +477,11 @@ export const customStrategy: ScrapeStrategy = async (boardUrl, companyName) => {
   }
 
   const data = await res.json();
-  if (!data.success || !data.data || !data.data.extract) {
+  if (!data.success || !data.data || !data.data.json) {
     throw new Error("Firecrawl API failed to extract data");
   }
 
-  const jobsList = data.data.extract.jobs || [];
+  const jobsList = data.data.json.jobs || [];
   
   return jobsList.map((j: any) => ({
     title: j.title || "Job Opportunity",

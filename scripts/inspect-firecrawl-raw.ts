@@ -11,7 +11,7 @@ async function inspectFirecrawlRaw() {
   }
 
   console.log("Fetching Dell markdown from Firecrawl...");
-  const dellRes = await fetch("https://api.firecrawl.dev/v1/scrape", {
+  const dellRes = await fetch("https://api.firecrawl.dev/v2/scrape", {
     method: "POST",
     headers: {
       "Authorization": `Bearer ${firecrawlKey}`,
@@ -28,7 +28,7 @@ async function inspectFirecrawlRaw() {
   console.log(`Saved dell-markdown.md (${dellData.data?.markdown?.length || 0} chars)`);
 
   console.log("Fetching Lenovo markdown from Firecrawl...");
-  const lenovoRes = await fetch("https://api.firecrawl.dev/v1/scrape", {
+  const lenovoRes = await fetch("https://api.firecrawl.dev/v2/scrape", {
     method: "POST",
     headers: {
       "Authorization": `Bearer ${firecrawlKey}`,
