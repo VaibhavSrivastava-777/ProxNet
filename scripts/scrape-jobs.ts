@@ -9,6 +9,7 @@ import {
 } from "../lib/scrape-strategies";
 import { isJobEligible, normalizeJobUrl, normalizeJobTitle } from "../lib/jobs/job-filters";
 import { getMemberCompanyKeys } from "../lib/jobs/scrape-scope";
+import { isUndatedPosting } from "../lib/jobs/posted-date";
 
 dotenv.config({ path: ".env.local" });
 dotenv.config({ path: ".env" });
@@ -28,6 +29,7 @@ const MAX_NEW_JOBS_PER_COMPANY_PER_RUN = Math.max(
 );
 
 interface CompanyPool {
+  firstSeen: Map<string, string>;
   config: any;
   allJobs: any[];
   index: number;
@@ -178,7 +180,18 @@ async function main() {
     const existingUrls = new Set((existingRows || []).map(r => normalizeJobUrl(r.url)));
     const existingTitles = new Set((existingRows || []).map(r => normalizeJobTitle(r.title)));
 
+    // First-seen dates, so undated postings can still be aged out at 30 days.
+    const firstSeen = new Map<string, string>();
+    {
+      const { data: seenRows, error: seenErr } = await supabase
+        .from("job_first_seen")
+        .select("url_key, first_seen_at")
+        .eq("company_key", String(config.company_name).trim().toLowerCase());
+      if (!seenErr) for (const r of seenRows || []) firstSeen.set(r.url_key as string, r.first_seen_at as string);
+    }
+
     pools.push({
+      firstSeen,
       config,
       allJobs: jobs,
       index: 0,
@@ -245,6 +258,24 @@ async function main() {
         if (!eligible) {
           pool.skippedFilter++;
           continue;
+        }
+
+        // 2a. Undated postings: age them by when we first saw them (a stamped "now" would never go stale).
+        const undatedKey = normalizeJobUrl(job.url || "");
+        if (undatedKey && isUndatedPosting(job.posted_at)) {
+          const seenAt = pool.firstSeen.get(undatedKey);
+          if (seenAt) {
+            if (Date.now() - new Date(seenAt).getTime() > 30 * 24 * 60 * 60 * 1000) {
+              pool.skippedFilter++;
+              continue;
+            }
+          } else {
+            pool.firstSeen.set(undatedKey, new Date().toISOString());
+            await supabase.from("job_first_seen").upsert(
+              { company_key: String(pool.config.company_name).trim().toLowerCase(), url_key: undatedKey },
+              { onConflict: "company_key,url_key", ignoreDuplicates: true }
+            );
+          }
         }
 
         // 2. Duplicate Check
