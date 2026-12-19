@@ -8,6 +8,7 @@ import {
   FirecrawlRateLimitedError,
 } from "../lib/scrape-strategies";
 import { isJobEligible, normalizeJobUrl, normalizeJobTitle } from "../lib/jobs/job-filters";
+import { getMemberCompanyKeys } from "../lib/jobs/scrape-scope";
 
 dotenv.config({ path: ".env.local" });
 dotenv.config({ path: ".env" });
@@ -58,7 +59,6 @@ async function main() {
   const supabase = createClient(url, key);
 
   // Parse command-line args
-  const onlyProxNet = process.argv.includes("--only-proxnet");
   const companyArgIndex = process.argv.indexOf("--company");
   const companyFilter = companyArgIndex !== -1 ? process.argv[companyArgIndex + 1] : null;
 
@@ -72,24 +72,19 @@ async function main() {
   if (companyFilter) {
     console.log(`Filtering to company name: "${companyFilter}"`);
     dbQuery = dbQuery.ilike("company_name", companyFilter);
-  } else if (onlyProxNet) {
-    console.log("Filtering to ProxNet network companies only...");
-    const { data: users } = await supabase.from("users").select("company");
-    if (users && users.length > 0) {
-      const proxNetCompanies = Array.from(new Set(users.map((u: any) => {
-        if (!u.company) return "";
-        const clean = u.company.trim();
-        return clean.charAt(0).toUpperCase() + clean.slice(1);
-      }).filter(Boolean)));
-      
-      if (proxNetCompanies.length > 0) {
-        dbQuery = dbQuery.in("company_name", proxNetCompanies);
-      }
-    }
   }
 
+  // Scraping is limited to ProxNet member companies (a company any user has set).
+  // Pass --all-companies to scrape the wider network (burns Firecrawl credits).
+  const scrapeAll = process.argv.includes("--all-companies");
+  const memberKeys = scrapeAll ? null : await getMemberCompanyKeys(supabase);
+  if (memberKeys) console.log(`Restricting to ProxNet member companies (${memberKeys.size} distinct).`);
+
   console.log("Fetching ATS configurations from database in round-robin priority order...");
-  const { data: configs, error: configsError } = await dbQuery;
+  const { data: rawConfigs, error: configsError } = await dbQuery;
+  const configs = memberKeys
+    ? (rawConfigs || []).filter((c) => memberKeys.has(String(c.company_name).trim().toLowerCase()))
+    : rawConfigs;
 
   if (configsError) {
     console.error("Failed to fetch configs:", configsError.message);
