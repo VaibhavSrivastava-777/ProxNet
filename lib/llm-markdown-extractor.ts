@@ -1,4 +1,5 @@
 import { ScrapedJob } from "./scrape-strategies";
+import { parsePostedDate } from "./jobs/posted-date";
 
 export async function extractJobsFromMarkdown(
   markdown: string,
@@ -17,11 +18,12 @@ For each job, extract:
 - location (if not found, use "Remote")
 - url (resolve relative URLs using base: ${boardUrl})
 
+Include "posted" ONLY when the page shows a posting date or age for that job (copy it as written, e.g. "Posted 3 days ago" or "2026-12-01"); omit it otherwise. Never guess.
 Respond ONLY with a JSON object containing a "jobs" array of objects. Do not include markdown formatting or backticks.
 Example:
 {
   "jobs": [
-    {"title": "Software Engineer", "location": "Bengaluru, India", "url": "https://example.com/job/1"}
+    {"title": "Software Engineer", "location": "Bengaluru, India", "url": "https://example.com/job/1", "posted": "3 days ago"}
   ]
 }
 
@@ -78,7 +80,8 @@ ${truncatedMarkdown}
       title: j.title || "Unknown",
       location: j.location || "Remote",
       url: j.url || boardUrl,
-      posted_at: new Date().toISOString(),
+      // No visible date => stamped "now"; the scrape script ages these by first-seen date.
+      posted_at: parsePostedDate(j.posted) || new Date().toISOString(),
       description: j.title || "",
       source: "firecrawl_markdown_llm"
     }));
