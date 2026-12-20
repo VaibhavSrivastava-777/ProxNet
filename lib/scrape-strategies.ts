@@ -420,7 +420,9 @@ export const customStrategy: ScrapeStrategy = async (boardUrl, companyName) => {
 
     const data = await res!.json();
     if (!data.success || !data.data || !data.data.markdown) {
-      throw new Error("Firecrawl Scrape API failed to return markdown");
+      // v2 returns HTTP 200 with success:false for page-level failures (DNS, SSL, blocked, timeout).
+      const detail = data?.code ? `${data.code}: ${String(data.error || "").slice(0, 140)}` : "no markdown returned";
+      throw new Error(`Firecrawl Scrape API failed: ${detail}`);
     }
 
     const { extractJobsFromMarkdown } = await import("./llm-markdown-extractor");
