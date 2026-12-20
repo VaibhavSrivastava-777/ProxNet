@@ -46,8 +46,10 @@ async function handleScrape(request: Request) {
   const limitParam = parseInt(url.searchParams.get("limit") || "15", 10);
   const companyFilter = url.searchParams.get("company");
 
-  // Ensure all pioneer/new ProxNet member companies from users exist in company_ats_config
+  // Ensure every verified ProxNet company has a mapped careers page: seed missing ones and
+  // retry ones still unmapped ("none"), using the same discovery as on verification.
   try {
+    const verifiedKeys = await getMemberCompanyKeys(supabase);
     const { data: networkUsers } = await supabase
       .from("users")
       .select("company")
@@ -56,28 +58,31 @@ async function handleScrape(request: Request) {
     const uniqueCompanies = Array.from(new Set(
       (networkUsers || [])
         .map(u => (u.company as string)?.trim())
-        .filter(c => c && c.length >= 2)
+        .filter(c => c && c.length >= 2 && verifiedKeys.has(c.toLowerCase()))
     ));
 
     const { data: existingConfigs } = await supabase
       .from("company_ats_config")
-      .select("company_name");
+      .select("company_name, provider");
 
-    const existingNamesSet = new Set((existingConfigs || []).map(c => c.company_name.toLowerCase().trim()));
-    const unseededCompanies = uniqueCompanies.filter(c => !existingNamesSet.has(c.toLowerCase().trim()));
+    const mappedNames = new Set(
+      (existingConfigs || []).filter(c => c.provider !== "none").map(c => c.company_name.toLowerCase().trim())
+    );
+    const unseededCompanies = uniqueCompanies.filter(c => !mappedNames.has(c.toLowerCase().trim()));
 
     if (unseededCompanies.length > 0) {
-      console.log(`[scrape-network-and-competitors] Auto-seeding ${unseededCompanies.length} pioneer companies...`);
+      console.log(`[scrape-network-and-competitors] Mapping careers pages for ${unseededCompanies.length} verified companies...`);
+      const { findCareersByWebSearch } = await import("@/lib/careers-search");
       const { discoverAts } = await import("@/lib/ats-discovery");
       for (const comp of unseededCompanies.slice(0, 5)) {
         try {
-          const ats = await discoverAts(comp);
-          if (ats && ats.provider && ats.provider !== "none") {
+          const found = (await discoverAts(comp)) ?? (await findCareersByWebSearch(comp).catch(() => null));
+          if (found && found.provider && found.provider !== "none") {
             await supabase.from("company_ats_config").upsert({
               company_name: comp,
-              provider: ats.provider,
-              board_token_or_url: ats.board,
-              scrape_notes: "Auto-discovered pioneer ProxNet company"
+              provider: found.provider,
+              board_token_or_url: found.board,
+              scrape_notes: "Auto-discovered verified ProxNet company"
             }, { onConflict: "company_name" });
           } else {
             // No verified careers URL: leave it unmapped for an admin to enter the real one.
@@ -93,7 +98,7 @@ async function handleScrape(request: Request) {
       }
     }
   } catch (err: any) {
-    console.warn("[scrape-network-and-competitors] Pioneer auto-seed notice:", err.message);
+    console.warn("[scrape-network-and-competitors] Careers mapping notice:", err.message);
   }
 
   // Step 2: Fetch valid scrape targets from company_ats_config, restricted to ProxNet member companies

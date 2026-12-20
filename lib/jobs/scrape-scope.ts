@@ -1,11 +1,21 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { WORK_EMAIL_REVERIFY_DAYS } from "../work-email-freshness";
 
 /**
- * Lowercased company names of every user with a company set.
- * Scrapers only run for these companies (ProxNet members), never for the wider network.
+ * Lowercased names of verified ProxNet companies: those with at least one active, unblocked
+ * professional whose work email verification is still fresh. Scrapers run only for these.
+ * (Name kept for existing callers; it no longer includes unverified members.)
  */
 export async function getMemberCompanyKeys(supabase: SupabaseClient): Promise<Set<string>> {
-  const { data } = await supabase.from("users").select("company").not("company", "is", null);
+  const cutoff = new Date(Date.now() - WORK_EMAIL_REVERIFY_DAYS * 86400000).toISOString();
+  const { data } = await supabase
+    .from("users")
+    .select("company")
+    .eq("is_active", true)
+    .eq("is_blocked", false)
+    .not("company", "is", null)
+    .gte("work_email_verified_at", cutoff)
+    .limit(20000);
   return new Set(
     (data || [])
       .map((r) => (r.company as string | null)?.trim().toLowerCase())
@@ -13,7 +23,7 @@ export async function getMemberCompanyKeys(supabase: SupabaseClient): Promise<Se
   );
 }
 
-/** True when at least one ProxNet member lists this company. Non-member companies are never scraped. */
+/** True when this company has a verified professional. Other companies are never scraped. */
 export async function isMemberCompany(supabase: SupabaseClient, companyName: string): Promise<boolean> {
   return (await getMemberCompanyKeys(supabase)).has(companyName.trim().toLowerCase());
 }
