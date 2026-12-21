@@ -50,8 +50,12 @@ function useDetails(ids: string[]): Record<string, Details | undefined> {
 
 type Opportunity = { id: string; title: string; location: string | null; fit: number };
 
-/** Verified viewers only: best-fitting open roles at their own company for each person. `undefined` while loading. */
-function useOpportunities(ids: string[], enabled: boolean): Record<string, Opportunity[] | undefined> {
+/**
+ * "offer": best-fitting roles at the viewer's own company for each person (verified viewers only).
+ * "ask": best-fitting roles at each person's company for the viewer.
+ * `undefined` while loading.
+ */
+function useOpportunities(ids: string[], enabled: boolean, mode: "offer" | "ask"): Record<string, Opportunity[] | undefined> {
   const key = ids.join(",");
   const [state, setState] = useState<{ key: string; data: Record<string, Opportunity[]> } | null>(null);
   useEffect(() => {
@@ -64,7 +68,7 @@ function useOpportunities(ids: string[], enabled: boolean): Record<string, Oppor
         fetch("/api/referrals/professionals/opportunities", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ userIds: c }),
+          body: JSON.stringify({ userIds: c, mode }),
         })
           .then((r) => (r.ok ? r.json() : { opportunities: {} }))
           .then((j) => (j.opportunities ?? {}) as Record<string, Opportunity[]>)
@@ -77,7 +81,7 @@ function useOpportunities(ids: string[], enabled: boolean): Record<string, Oppor
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, enabled]);
+  }, [key, enabled, mode]);
   return state && state.key === key ? state.data : {};
 }
 
@@ -100,6 +104,40 @@ function Summary({ text }: { text: string }) {
   );
 }
 
+function RoleFits({
+  heading,
+  roles,
+  onPick,
+}: {
+  heading: string;
+  roles: Opportunity[] | undefined;
+  onPick?: (title: string) => void;
+}) {
+  if (!roles || roles.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="m-0 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">{heading}</p>
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+        {roles.map((o) => (
+          <li key={o.id}>
+            <button
+              type="button"
+              onClick={() => onPick?.(o.title)}
+              className="flex min-h-[40px] w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] bg-transparent px-3 py-2 text-left"
+            >
+              <span className="min-w-0">
+                <span className="block break-words text-sm font-semibold text-[var(--color-text)]">{o.title}</span>
+                {o.location && <span className="block text-xs text-[var(--color-text-secondary)]">{o.location}</span>}
+              </span>
+              <span className="badge badge-success shrink-0">{o.fit}% fit</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function ProfessionalCard({
   p,
   details,
@@ -110,11 +148,15 @@ function ProfessionalCard({
   onOffer,
   opportunities,
   onPickRole,
+  askOpportunities,
+  onPickAskRole,
 }: {
   p: Pro;
   details: Details | undefined;
   opportunities?: Opportunity[] | undefined;
   onPickRole?: (title: string) => void;
+  askOpportunities?: Opportunity[] | undefined;
+  onPickAskRole?: (title: string) => void;
   requestLabel: string;
   requestDisabled: boolean;
   onRequest: () => void;
@@ -171,30 +213,8 @@ function ProfessionalCard({
         <PillButton disabled={requestDisabled} onClick={onRequest} className="flex-1">{requestLabel}</PillButton>
         <PillButton variant="outline" disabled={offerDisabled} onClick={onOffer} className="flex-1">Offer referral</PillButton>
       </div>
-      {opportunities && opportunities.length > 0 && (
-        <div className="flex flex-col gap-1.5">
-          <p className="m-0 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">
-            Top fits at your company
-          </p>
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-            {opportunities.map((o) => (
-              <li key={o.id}>
-                <button
-                  type="button"
-                  onClick={() => onPickRole?.(o.title)}
-                  className="flex min-h-[40px] w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] bg-transparent px-3 py-2 text-left"
-                >
-                  <span className="min-w-0">
-                    <span className="block break-words text-sm font-semibold text-[var(--color-text)]">{o.title}</span>
-                    {o.location && <span className="block text-xs text-[var(--color-text-secondary)]">{o.location}</span>}
-                  </span>
-                  <span className="badge badge-success shrink-0">{o.fit}% fit</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <RoleFits heading="Top fits at your company" roles={opportunities} onPick={onPickRole} />
+      <RoleFits heading={`Top fits for you at ${p.company}`} roles={askOpportunities} onPick={onPickAskRole} />
     </article>
   );
 }
@@ -219,11 +239,17 @@ export function ProfessionalList({
   canRequest: boolean;
   canOffer: boolean;
   busyId: string | null;
-  onRequest: (id: string) => Promise<unknown>;
+  onRequest: (id: string, extra?: { roleTitle?: string; note?: string }) => Promise<unknown>;
   onNotice: (text: string) => void;
 }) {
   const details = useDetails(people.map((p) => p.id));
-  const opportunities = useOpportunities(people.map((p) => p.id), canOffer);
+  const opportunities = useOpportunities(people.map((p) => p.id), canOffer, "offer");
+  const askOpportunities = useOpportunities(people.map((p) => p.id), canRequest, "ask");
+  const [askFor, setAskFor] = useState<Pro | null>(null);
+  const [askRole, setAskRole] = useState("");
+  const [askNote, setAskNote] = useState("");
+  const [askSending, setAskSending] = useState(false);
+  const [askError, setAskError] = useState<string | null>(null);
   const [offerFor, setOfferFor] = useState<Pro | null>(null);
   const [role, setRole] = useState("");
   const [note, setNote] = useState("");
@@ -251,6 +277,20 @@ export function ProfessionalList({
     }
   };
 
+  const sendAsk = async () => {
+    if (!askFor) return;
+    setAskSending(true);
+    setAskError(null);
+    try {
+      const result = await onRequest(askFor.id, { roleTitle: askRole.trim(), note: askNote.trim() });
+      // The hub returns null on failure and shows the reason; keep the sheet so nothing typed is lost.
+      if (result === null) setAskError("Could not send the request. Please try again.");
+      else setAskFor(null);
+    } finally {
+      setAskSending(false);
+    }
+  };
+
   return (
     <>
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
@@ -266,6 +306,13 @@ export function ProfessionalList({
                   busyId === p.id ? "Sending…" : !p.verified ? "Not verified yet" : !canRequest ? "Verify to request" : cannotAfford ? "Need 1 credit" : "Request referral"
                 }
                 onRequest={() => onRequest(p.id)}
+                askOpportunities={p.verified && canRequest && !cannotAfford ? askOpportunities[p.id] : undefined}
+                onPickAskRole={(title) => {
+                  setAskFor(p);
+                  setAskRole(title);
+                  setAskNote("");
+                  setAskError(null);
+                }}
                 offerDisabled={!canOffer}
                 opportunities={canOffer ? opportunities[p.id] : undefined}
                 onPickRole={(title) => {
@@ -285,6 +332,20 @@ export function ProfessionalList({
           );
         })}
       </ul>
+      {askFor && (
+        <OfferSheet
+          title="Request referral"
+          subtitle={`${askFor.name} · ${askFor.company}`}
+          roleInput={{ value: askRole, onChange: setAskRole, placeholder: "Role you want a referral for" }}
+          note={askNote}
+          onNoteChange={setAskNote}
+          error={askError}
+          sending={askSending}
+          submitLabel="Send request"
+          onCancel={() => setAskFor(null)}
+          onSend={sendAsk}
+        />
+      )}
       {offerFor && (
         <OfferSheet
           title="Offer referral"
