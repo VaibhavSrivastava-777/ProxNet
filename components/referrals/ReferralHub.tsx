@@ -370,11 +370,11 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
             setNotice({ kind: "ok", text });
             loadHub();
           }}
-          onRequest={(giverId) =>
+          onRequest={(giverId, extra) =>
             act(
               giverId,
               "/api/referrals",
-              { giverId },
+              { giverId, ...(extra?.roleTitle ? { roleTitle: extra.roleTitle } : {}), ...(extra?.note ? { note: extra.note } : {}) },
               creditsOn ? "Request sent. You'll be charged 1 credit only if they accept." : "Request sent."
             )
           }
@@ -706,7 +706,7 @@ function CompanyBrowse({
   companies: Company[] | null;
   selected: Company | null;
   onSelect: (company: Company | null) => void;
-  onRequest: (giverId: string) => Promise<unknown>;
+  onRequest: (giverId: string, extra?: { roleTitle?: string; note?: string }) => Promise<unknown>;
   verifiedOnly: boolean;
   onVerifiedOnlyChange: (v: boolean) => void;
   canOffer: boolean;

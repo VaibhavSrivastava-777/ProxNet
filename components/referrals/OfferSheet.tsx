@@ -10,6 +10,7 @@ export function OfferSheet({
   sending,
   onCancel,
   onSend,
+  submitLabel = "Send offer",
 }: {
   title: string;
   subtitle?: string | null;
@@ -20,6 +21,7 @@ export function OfferSheet({
   sending: boolean;
   onCancel: () => void;
   onSend: () => void;
+  submitLabel?: string;
 }) {
   return (
     <div className="fixed inset-0 z-[2010] flex items-end justify-center bg-black/40 sm:items-center sm:p-4" onClick={onCancel}>
@@ -50,7 +52,7 @@ export function OfferSheet({
           onChange={(e) => onNoteChange(e.target.value)}
           maxLength={200}
           placeholder="Optional note (200 characters max)"
-          aria-label="Note to candidate"
+          aria-label="Note"
         />
         {error && <p className="m-0 text-sm text-red-600 dark:text-red-400">{error}</p>}
         <div className="sticky bottom-0 -mx-5 -mb-5 flex justify-end gap-2 bg-[var(--color-surface)] px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3">
@@ -58,7 +60,7 @@ export function OfferSheet({
             Cancel
           </button>
           <button type="button" onClick={onSend} disabled={sending} className="btn btn-primary">
-            {sending ? "Sending…" : "Send offer"}
+            {sending ? "Sending…" : submitLabel}
           </button>
         </div>
       </div>
