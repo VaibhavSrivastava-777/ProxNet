@@ -495,6 +495,84 @@ export const customStrategy: ScrapeStrategy = async (boardUrl, companyName) => {
   }));
 };
 
+
+/**
+ * Zwayam career sites (<company>.openings.co), e.g. Rakuten India. The job list is an Angular
+ * page whose cards have no links: a card opens its posting through window.open. Firecrawl runs a
+ * script that clicks each card title and records the link it opens.
+ *
+ * The posting link ends with a 14-digit timestamp (YYYYMMDDHHMMSS), used as the posting date.
+ */
+export const zwayamStrategy: ScrapeStrategy = async (boardUrl, companyName) => {
+  const firecrawlKey = process.env.FIRECRAWL_API_KEY;
+  if (!firecrawlKey) {
+    console.warn(`[Zwayam] Skipping ${companyName} - no FIRECRAWL_API_KEY provided.`);
+    return [];
+  }
+  const parsed = new URL(boardUrl.startsWith("http") ? boardUrl : `https://${boardUrl}`);
+  const root = `${parsed.origin}/`;
+  // Postings live under /<tenant>/jobview/...; the tenant is the first path segment, else the subdomain.
+  const tenant = parsed.pathname.split("/").filter(Boolean)[0] || parsed.hostname.split(".")[0];
+  const base = `${root}${tenant}/`;
+
+  const script = `(()=>{const out=[];let last=null;window.open=function(u){last=String(u);return null};const cards=[...document.querySelectorAll('lib-job')];for(const c of cards){last=null;const t=c.querySelector('mat-card-title');t&&t.click();const cols=[...c.querySelectorAll('.fw-bold')].map(e=>e.textContent.trim());const skills=[...c.querySelectorAll('.job-view-skillset li')].map(e=>e.textContent.trim());out.push({title:t?t.textContent.trim():'',experience:cols[0]||'',location:cols[1]||'',skills:skills,url:last?new URL(last,${JSON.stringify(base)}).href:null})}return JSON.stringify(out)})()`;
+
+  const res = await fetch("https://api.firecrawl.dev/v2/scrape", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${firecrawlKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      url: root,
+      formats: ["markdown"],
+      waitFor: 8000,
+      actions: [{ type: "executeJavascript", script }],
+    }),
+    signal: AbortSignal.timeout(90000),
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    if (res.status === 402 || /insufficient credits/i.test(errText)) {
+      throw new FirecrawlCreditsExhaustedError(`Firecrawl credits exhausted: ${res.status} ${errText.slice(0, 200)}`);
+    }
+    if (res.status === 429) throw new FirecrawlRateLimitedError(`Firecrawl rate limited: ${errText.slice(0, 200)}`);
+    throw new Error(`Firecrawl Scrape API error: ${res.status} ${errText.slice(0, 200)}`);
+  }
+  const data = await res.json();
+  if (!data.success) {
+    throw new Error(`Firecrawl Scrape API failed: ${data?.code ?? "unknown"}: ${String(data?.error || "").slice(0, 140)}`);
+  }
+  const returned = data?.data?.actions?.javascriptReturns?.[0]?.value;
+  if (typeof returned !== "string") throw new Error("Zwayam page returned no job list");
+
+  type Card = { title: string; experience: string; location: string; skills: string[]; url: string | null };
+  let cards: Card[] = [];
+  try {
+    cards = JSON.parse(returned);
+  } catch {
+    throw new Error("Zwayam job list was not valid JSON");
+  }
+
+  const jobs: ScrapedJob[] = [];
+  for (const c of cards) {
+    if (!c.title || !c.url) continue;
+    // Slug ends with YYYYMMDDHHMMSS plus a couple of digits, e.g. ...-2026120914273374?id=5006180
+    const stamp = c.url.match(/-(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\d*(?:\?|$)/);
+    const posted_at = stamp
+      ? new Date(Date.UTC(+stamp[1], +stamp[2] - 1, +stamp[3], +stamp[4], +stamp[5], +stamp[6])).toISOString()
+      : new Date().toISOString();
+    jobs.push({
+      title: c.title,
+      location: c.location || "India",
+      url: c.url,
+      posted_at,
+      description: [c.title, c.experience && `Experience: ${c.experience}`, c.skills?.length ? `Skills: ${c.skills.join(", ")}` : ""]
+        .filter(Boolean)
+        .join(". "),
+      source: "zwayam_click_through",
+    });
+  }
+  return jobs;
+};
+
 export const workdayStrategy: ScrapeStrategy = async (boardUrl, companyName) => {
   // Workday recently deployed Cloudflare WAF which blocks all node-fetch requests with 422/403.
   // We must fall back to the generic Firecrawl scraper which bypasses Cloudflare using real headless browsers.
@@ -590,6 +668,7 @@ export const STRATEGIES: Record<string, ScrapeStrategy> = {
   successfactors_sitemap: successfactorsSitemapStrategy,
   workday: workdayStrategy,
   custom: customStrategy,
+  zwayam: zwayamStrategy,
   none: noneStrategy,
   oracle: oracleStrategy,
   phenom: phenomStrategy,

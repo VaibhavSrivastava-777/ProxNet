@@ -279,6 +279,11 @@ export function detectAtsFromUrl(url: string | null | undefined): { provider: st
     return { provider: "workday", board: clean };
   }
 
+  // Zwayam career sites (<company>.openings.co)
+  if (/\.openings\.co(\/|$)/i.test(clean)) {
+    return { provider: "zwayam", board: clean };
+  }
+
   // Amazon
   if (clean.includes("amazon.jobs")) {
     return { provider: "amazon", board: clean };
