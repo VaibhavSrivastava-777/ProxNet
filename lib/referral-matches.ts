@@ -201,5 +201,5 @@ export async function getMatchesForSeeker(seekerId: string, opts: { offset?: num
   ;
   const page = matches.slice(offset, offset + limit);
 
-  return { hasResume, rankingAvailable: seekerEmbedding !== null, matches: page, total: matches.length, hasMore: offset + limit < matches.length, inProgress };
+  return { scanned: scored.length, hasResume, rankingAvailable: seekerEmbedding !== null, matches: page, total: matches.length, hasMore: offset + limit < matches.length, inProgress };
 }

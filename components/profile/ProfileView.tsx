@@ -388,9 +388,10 @@ export function ProfileView({
               [
                 ["showName", "Show my name", "Easier for people who know you to find you"],
                 ["showPhoto", "Show my photo", "Shown next to your job title"],
+                ...(verified ? [["aiRequests", "Requests picked by AI", "Anonymous candidates who fit a job at your company. Up to 3 a week"] as const] : []),
               ] as const
             ).map(([key, label, hint]) => {
-              const on = user.visibility?.[key] === true;
+              const on = key === "aiRequests" ? user.visibility?.[key] !== false : user.visibility?.[key] === true;
               return (
                 <div key={key} className="flex min-h-11 items-center justify-between gap-4">
                   <div className="min-w-0">

@@ -139,6 +139,25 @@ export default function PrivacyPolicyPage() {
             </ul>
           </section>
 
+          <section id="anonymous-broadcast">
+            <h2 className="text-h3 font-bold text-[var(--color-primary)] m-0 mb-3">7. Anonymous Broadcast</h2>
+            <p className="m-0 mb-3">Off unless you start it. It ends after 14 days, or whenever you stop it.</p>
+            <ul className="list-disc pl-5 flex flex-col gap-2 m-0">
+              <li>
+                <strong>What it does:</strong> our AI compares your profile with open jobs and sends referral requests for you to verified professionals at those companies. While it is on, verified professionals can also find your anonymous card and offer you a referral.
+              </li>
+              <li>
+                <strong>What they see:</strong> your job title, skills, an anonymous summary, and how well you fit the job. Not your name, photo, employer, resume or contact details. If a professional accepts, a chat opens and they see your name.
+              </li>
+              <li>
+                <strong>Who never receives it:</strong> people at your current employer, and at any company you ask us to leave out.
+              </li>
+              <li>
+                <strong>AI processing:</strong> your job title, target roles, skills and anonymous summary are sent to our AI provider, Anthropic, with the job descriptions. Your name and resume are not.
+              </li>
+            </ul>
+          </section>
+
           <section className="border-t border-[var(--color-border-light)] pt-6 mt-4">
             <h2 className="text-h3 font-bold text-[var(--color-primary)] m-0 mb-2">Contact Us</h2>
             <p className="m-0">

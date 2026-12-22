@@ -1,3 +1,4 @@
+import { seekersHiddenFrom } from "@/lib/referral-broadcast";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fitFor } from "@/lib/fit/score";
 import { escapeLike } from "@/lib/supabase/escape-like";
@@ -90,7 +91,8 @@ export async function getReferralQueue(giverId: string, company: string) {
   const rankingAvailable = Array.from(embeddings.values()).some(Boolean);
 
   const companyNames = directory.map((c) => c.name);
-  const pool = (people ?? []).filter((p) => normalizeCompany(p.company) !== myCompany);
+  const hiddenFromUs = await seekersHiddenFrom(supabase, giverId);
+  const pool = (people ?? []).filter((p) => normalizeCompany(p.company) !== myCompany && !hiddenFromUs.has(p.id));
 
   const opportunities: QueueOpportunity[] = jobs.map((j) => {
     const roleEmb = embeddings.get(j.id as string) ?? null;

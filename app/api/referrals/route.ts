@@ -80,15 +80,31 @@ export async function GET() {
   const byId = new Map((people ?? []).map((p) => [p.id, p]));
 
   // Until a referral is accepted, neither side sees the other's name unless that person chose to show it.
+  // Requests AI sent from an anonymous broadcast never show a name before that, whatever the person's settings.
+  const { data: viaAi, error: viaAiErr } = await supabase
+    .from("referral_requests")
+    .select("id")
+    .or(`seeker_id.eq.${user.id},giver_id.eq.${user.id}`)
+    .not("broadcast_id", "is", null)
+    .limit(1000);
+  const aiIds = new Set((viaAi ?? []).map((r) => r.id));
+  // If this cannot be read, treat everything as anonymous, unless the column simply does not exist yet.
+  const allAnonymous = !!viaAiErr && viaAiErr.code !== "42703";
+
   const withPeople = (r: any) => {
     const reveal = referralRevealsNames(r);
+    const byAi = aiIds.has(r.id);
     const view = (id: string, name: (p: any) => string | null) => {
       const p = byId.get(id);
       if (!p) return null;
       const { visibility: _visibility, show_name_to_verified: _showToVerified, ...rest } = p;
       return { ...rest, full_name: reveal || id === user.id ? p.full_name : name(p) };
     };
-    const seeker = view(r.seeker_id, seekerName);
+    let seeker = view(r.seeker_id, byAi || allAnonymous ? () => null : seekerName);
+    if (seeker && !reveal && r.seeker_id !== user.id) {
+      // Their employer is not shown either, and an id would let someone look them up in the company list.
+      seeker = { ...seeker, company: null, ...(byAi || allAnonymous ? { id: null } : {}) };
+    }
     const giver = view(r.giver_id, publicName);
     // Expose a yes/no for this viewer, not the list of user ids.
     const { nudges_muted_by, nudged_stages, ...rest } = r;
@@ -99,6 +115,8 @@ export async function GET() {
       r.status === "offered" ? new Date(new Date(r.created_at).getTime() + OFFER_EXPIRY_DAYS * 24 * 60 * 60 * 1000).toISOString() : null;
     return {
       ...rest,
+      ...(seeker && seeker.id === null ? { seeker_id: null } : {}),
+      byAi,
       seeker,
       giver,
       remindersMuted: (nudges_muted_by ?? []).includes(user.id),
