@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isUuid } from "@/lib/chat/ids";
+import { threadTopic } from "@/lib/chat/signal";
 
+/** One thread and its messages. Loading does not mark anything read: see ./read. */
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ threadId: string }> }
@@ -9,71 +12,68 @@ export async function GET(
   const { threadId } = await params;
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isUuid(threadId)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const supabase = createAdminClient();
 
-  // Validate participation
-  const { data: participant } = await supabase
-    .from("job_participants")
-    .select("*")
-    .eq("thread_id", threadId)
-    .eq("user_id", user.id)
-    .single();
+  const [{ data: thread, error: threadError }, { data: referral }, { data: rows, error: messagesError }] =
+    await Promise.all([
+      supabase
+        .from("job_threads")
+        .select("id, status, job_participants(user_id, alias, reveal_agreed, last_read_at), post:job_posts!post_id(role, company)")
+        .eq("id", threadId)
+        .maybeSingle(),
+      supabase.from("referral_requests").select("id").eq("thread_id", threadId).limit(1).maybeSingle(),
+      supabase
+        .from("job_messages")
+        .select("id, sender_id, body, created_at")
+        .eq("thread_id", threadId)
+        .order("created_at", { ascending: true }),
+    ]);
+  if (threadError) return NextResponse.json({ error: "Could not load this chat." }, { status: 500 });
 
-  if (!participant) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const participants = thread?.job_participants ?? [];
+  const me = participants.find((p) => p.user_id === user.id);
+  const other = participants.find((p) => p.user_id !== user.id);
+  if (!thread || !me) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  // Never answer with an empty list on a failed read: the open chat would blank out.
+  if (messagesError) return NextResponse.json({ error: "Could not load this chat." }, { status: 500 });
 
-  // Update last_read_at
-  await supabase
-    .from("job_participants")
-    .update({ last_read_at: new Date().toISOString() })
-    .eq("thread_id", threadId)
-    .eq("user_id", user.id);
+  // Referral chats open with both names, so the older two-step reveal does not apply to them.
+  const isReferral = !!referral;
 
-  // Get thread status and all participants
-  const { data: thread } = await supabase
-    .from("job_threads")
-    .select("*, job_participants(user_id, alias, reveal_agreed), post:job_posts!post_id(type, role, company)")
-    .eq("id", threadId)
-    .single();
-
-  const myAlias = thread.job_participants.find((p: any) => p.user_id === user.id)?.alias;
-  const otherParticipant = thread.job_participants.find((p: any) => p.user_id !== user.id);
-
-  // If revealed, we can fetch their linkedin URL or email instead of phone number
-  let otherContact = null;
-  if (thread.status === "revealed" && otherParticipant) {
+  let otherContact: string | null = null;
+  if (!isReferral && thread.status === "revealed" && other) {
     const { data: otherUser } = await supabase
       .from("users")
       .select("linkedin_profile_url, email")
-      .eq("id", otherParticipant.user_id)
+      .eq("id", other.user_id)
       .single();
-    if (otherUser) {
-      otherContact = otherUser.linkedin_profile_url || otherUser.email;
-    }
+    otherContact = otherUser?.linkedin_profile_url || otherUser?.email || null;
   }
 
-  // Get messages
-  const { data: rawMessages } = await supabase
-    .from("job_messages")
-    .select("*")
-    .eq("thread_id", threadId)
-    .order("created_at", { ascending: true });
+  const memberIds = new Set(participants.map((p) => p.user_id));
+  const post = Array.isArray(thread.post) ? thread.post[0] : thread.post;
 
-  const messages = (rawMessages || []).map((m: any) => ({
-    ...m,
-    isOwn: m.sender_id === user.id,
-  }));
-
-  const myRevealAgreed = thread.job_participants.find((p: any) => p.user_id === user.id)?.reveal_agreed;
-  const otherRevealAgreed = otherParticipant?.reveal_agreed;
-
-  return NextResponse.json({
-    thread,
-    messages,
-    myAlias,
-    otherAlias: otherParticipant?.alias,
-    myRevealAgreed,
-    otherRevealAgreed,
-    otherContact
-  });
+  return NextResponse.json(
+    {
+      status: thread.status,
+      isReferral,
+      role: post?.role ?? "",
+      company: post?.company ?? "",
+      messages: (rows ?? []).map((m) => ({
+        id: m.id,
+        body: m.body,
+        created_at: m.created_at,
+        isOwn: m.sender_id === user.id,
+        isSystem: !memberIds.has(m.sender_id),
+      })),
+      otherAlias: other?.alias ?? "",
+      otherLastReadAt: other?.last_read_at ?? null,
+      myRevealAgreed: !!me.reveal_agreed,
+      otherContact,
+      topic: threadTopic(threadId),
+    },
+    { headers: { "Cache-Control": "no-store" } }
+  );
 }

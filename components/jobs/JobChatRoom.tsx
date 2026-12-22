@@ -2,54 +2,17 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { createBrowserClient } from "@/lib/supabase/client";
-import { playNotificationSound } from "@/lib/sound";
+import { useJobChat } from "@/lib/chat/use-job-chat";
+import { receiptFor } from "@/lib/chat/messages";
 import { CompanyLogo } from "@/components/qa/QuestionList";
 
 function formatAbsoluteTime(ts: string): string {
   return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
-interface Props {
-  threadId: string;
-  userId: string;
-}
-
-export function JobChatRoom({ threadId, userId }: Props) {
-  const [thread, setThread] = useState<any>(null);
-  const [messages, setMessages] = useState<any[]>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const cached = sessionStorage.getItem(`job_chat_cache_${threadId}`);
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed.messages)) return parsed.messages;
-        }
-      } catch (e) {}
-    }
-    return [];
-  });
-  const [initialLoading, setInitialLoading] = useState<boolean>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const cached = sessionStorage.getItem(`job_chat_cache_${threadId}`);
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed.messages) && parsed.messages.length > 0) return false;
-        }
-      } catch (e) {}
-    }
-    return true;
-  });
-  const [myAlias, setMyAlias] = useState("");
-  const [otherAlias, setOtherAlias] = useState("");
-  const [companyName, setCompanyName] = useState("");
-  const [roleTitle, setRoleTitle] = useState("");
-  const [myRevealAgreed, setMyRevealAgreed] = useState(false);
-  const [otherRevealAgreed, setOtherRevealAgreed] = useState(false);
-  const [otherContact, setOtherContact] = useState<string | null>(null);
+export function JobChatRoom({ threadId }: { threadId: string }) {
+  const { thread, messages, loadError, send, retry, refresh } = useJobChat(threadId);
   const [input, setInput] = useState("");
-  const [sending, setSending] = useState(false);
   const [revealing, setRevealing] = useState(false);
   const [viewportHeight, setViewportHeight] = useState("100dvh");
   const [viewportTop, setViewportTop] = useState("0px");
@@ -58,7 +21,13 @@ export function JobChatRoom({ threadId, userId }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const router = useRouter();
-  const supabase = createBrowserClient();
+
+  const otherAlias = thread?.otherAlias ?? "";
+  const companyName = thread?.company ?? "";
+  const roleTitle = thread?.role ?? "";
+  const otherContact = thread?.otherContact ?? null;
+  // Referral chats open with both names, so the reveal step is only for the older anonymous job chats.
+  const canReveal = !!thread && !thread.isReferral;
 
   // Manage visual viewport for native mobile keyboard handling
   useEffect(() => {
@@ -123,116 +92,18 @@ export function JobChatRoom({ threadId, userId }: Props) {
     }
   }, [input]);
 
-  useEffect(() => {
-    fetchData();
-    const channel = supabase
-      .channel(`job-chat-${threadId}`)
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "job_messages", filter: `thread_id=eq.${threadId}` },
-        (payload) => {
-          const newMsg = {
-            ...payload.new,
-            isOwn: payload.new?.sender_id === userId,
-          };
-          setMessages((prev) => [...prev, newMsg]);
-          if (payload?.new && payload.new.sender_id !== userId) {
-            try {
-              playNotificationSound("message");
-            } catch (e) {}
-          }
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "job_threads", filter: `id=eq.${threadId}` },
-        () => {
-          fetchData();
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [threadId]);
-
+  // Scroll when a message is added, not on every refresh or receipt change.
+  const lastMessageId = messages[messages.length - 1]?.id;
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [lastMessageId]);
 
-  async function fetchData() {
-    try {
-      const res = await fetch(`/api/jobs/chat/${threadId}`);
-      if (res.ok) {
-        const data = await res.json();
-        setThread(data.thread);
-        setMessages(data.messages || []);
-        setMyAlias(data.myAlias || "");
-        setOtherAlias(data.otherAlias || "");
-        setMyRevealAgreed(data.myRevealAgreed || false);
-        setOtherRevealAgreed(data.otherRevealAgreed || false);
-        if (data.otherContact) {
-          setOtherContact(data.otherContact);
-        }
-
-        const postObj = Array.isArray(data.thread?.post) ? data.thread.post[0] : data.thread?.post;
-        if (postObj) {
-          setCompanyName(postObj.company || "");
-          setRoleTitle(postObj.role || "");
-        }
-
-        try {
-          sessionStorage.setItem(`job_chat_cache_${threadId}`, JSON.stringify({
-            messages: data.messages || [],
-            myAlias: data.myAlias || "",
-            otherAlias: data.otherAlias || "",
-          }));
-        } catch (e) {}
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setInitialLoading(false);
-    }
-  }
-
-  async function handleSend(e?: React.FormEvent) {
+  function handleSend(e?: React.FormEvent) {
     if (e) e.preventDefault();
-    if (!input.trim() || sending) return;
-    setSending(true);
-    
-    const textToSend = input.trim();
+    const text = input.trim();
+    if (!text) return;
     setInput("");
-
-    // Optimistic message append
-    const tempMsg = {
-      id: `temp-${Date.now()}`,
-      thread_id: threadId,
-      sender_id: userId,
-      body: textToSend,
-      created_at: new Date().toISOString(),
-      isOwn: true,
-    };
-    setMessages((prev) => [...prev, tempMsg]);
-
-    try {
-      const res = await fetch("/api/jobs/chat/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ threadId, body: textToSend }),
-      });
-      if (!res.ok) {
-        // Revert on error
-        setMessages((prev) => prev.filter((m) => m.id !== tempMsg.id));
-        setInput(textToSend);
-      }
-    } catch (err) {
-      setMessages((prev) => prev.filter((m) => m.id !== tempMsg.id));
-      setInput(textToSend);
-    } finally {
-      setSending(false);
-    }
+    send(text);
   }
 
   const handlePasteClipboard = async () => {
@@ -268,11 +139,7 @@ export function JobChatRoom({ threadId, userId }: Props) {
         body: JSON.stringify({ threadId }),
       });
       if (res.ok) {
-        const data = await res.json();
-        setMyRevealAgreed(true);
-        if (data.allAgreed) {
-          fetchData();
-        }
+        await refresh();
       }
     } finally {
       setRevealing(false);
@@ -333,7 +200,7 @@ export function JobChatRoom({ threadId, userId }: Props) {
       </div>
 
       {/* Compact Reveal Identity Banner */}
-      {thread && thread.status === "active" && !myRevealAgreed && (
+      {canReveal && thread.status !== "revealed" && !thread.myRevealAgreed && (
         <div className="mx-3 mt-2 p-2.5 rounded-xl bg-purple-500/10 border border-purple-500/25 flex items-center justify-between gap-3 shrink-0 animate-fadeIn">
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-base shrink-0">🤝</span>
@@ -352,14 +219,14 @@ export function JobChatRoom({ threadId, userId }: Props) {
         </div>
       )}
 
-      {thread && thread.status === "reveal_pending" && myRevealAgreed && (
+      {canReveal && thread.status === "reveal_pending" && thread.myRevealAgreed && (
         <div className="mx-3 mt-2 p-2.5 rounded-xl bg-[var(--color-surface-secondary)] border border-[var(--color-border-light)] flex items-center gap-2 text-xs text-[var(--color-text-secondary)] shrink-0 animate-fadeIn">
           <span className="spinner-sm text-primary shrink-0" />
           <span>You agreed to reveal. Waiting for the other party to accept...</span>
         </div>
       )}
 
-      {thread && thread.status === "revealed" && (
+      {canReveal && thread.status === "revealed" && (
         <div className="mx-3 mt-2 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between gap-2 text-xs shrink-0 animate-fadeIn">
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-emerald-600 dark:text-emerald-400 font-bold shrink-0">✅ Identities Revealed:</span>
@@ -378,12 +245,18 @@ export function JobChatRoom({ threadId, userId }: Props) {
         </div>
       )}
 
+      {loadError && (
+        <p role="status" className="m-0 shrink-0 bg-[var(--color-surface-secondary)] px-4 py-2 text-center text-xs text-[var(--color-text-secondary)]">
+          {loadError}
+        </p>
+      )}
+
       {/* Message Area */}
       <div 
         ref={scrollRef}
         className="flex-1 overflow-y-auto p-4 flex flex-col whatsapp-chat-bg gap-2"
       >
-        {initialLoading && messages.length === 0 ? (
+        {!thread && messages.length === 0 ? (
           <div className="flex-1 flex flex-col justify-end gap-3 p-4 animate-pulse">
             <div className="flex items-start gap-2 max-w-[70%]">
               <div className="w-8 h-8 rounded-full bg-[var(--color-border-light)] shrink-0" />
@@ -407,10 +280,9 @@ export function JobChatRoom({ threadId, userId }: Props) {
           </div>
         ) : (
           messages.map((m, idx) => {
-            const isMe = m.isOwn ?? (m.sender_id === userId);
-            const isSystem = m.sender_id === "00000000-0000-0000-0000-000000000000";
+            const isMe = m.isOwn;
 
-            if (isSystem) {
+            if (m.isSystem) {
               return (
                 <div key={m.id || idx} className="w-full flex justify-center my-2">
                   <div className="bg-[var(--color-surface-secondary)] px-3 py-1 rounded-full border border-[var(--color-border-light)] text-center shadow-2xs">
@@ -421,11 +293,11 @@ export function JobChatRoom({ threadId, userId }: Props) {
             }
 
             const prevMsg = idx > 0 ? messages[idx - 1] : null;
-            const prevIsMe = prevMsg ? (prevMsg.isOwn ?? (prevMsg.sender_id === userId)) : null;
+            const prevIsMe = prevMsg ? prevMsg.isOwn : null;
             const isFirstFromSender = !prevMsg || prevIsMe !== isMe;
 
             const borderRadius = isMe ? "8px 8px 0px 8px" : "8px 8px 8px 0px";
-            const isPending = String(m.id).startsWith("temp-");
+            const receipt = receiptFor(m, thread?.otherLastReadAt ?? null);
 
             return (
               <div
@@ -464,27 +336,19 @@ export function JobChatRoom({ threadId, userId }: Props) {
                       {/* Timestamp & checkmarks */}
                       <div className="absolute bottom-[3px] right-[7px] flex items-center gap-0.5 text-[9.5px] text-gray-500/80 dark:text-gray-400/60 select-none">
                         <span>{m.created_at ? formatAbsoluteTime(m.created_at) : ""}</span>
-                        {isMe && (
-                          <span className="flex items-center ml-0.5">
-                            {isPending ? (
-                              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-3 h-3 text-gray-400 opacity-60">
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
-                              </svg>
-                            ) : (
-                              <div className="relative w-3.5 h-3 flex items-center justify-center">
-                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor" className="absolute left-0 top-0.5 w-3 h-3 text-[#53bdeb]">
-                                  <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
-                                </svg>
-                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor" className="absolute left-[3px] top-0.5 w-3 h-3 text-[#53bdeb]">
-                                  <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
-                                </svg>
-                              </div>
-                            )}
-                          </span>
-                        )}
+                        {isMe && receipt !== "failed" && <ReceiptIcon receipt={receipt} />}
                       </div>
                     </div>
                   </div>
+                  {receipt === "failed" && (
+                    <button
+                      type="button"
+                      onClick={() => retry(m)}
+                      className="mt-1 min-h-8 cursor-pointer border-none bg-transparent px-1 text-xs font-semibold text-[var(--color-error)]"
+                    >
+                      Not sent. {m.error ?? "Check your connection."} Tap to retry.
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -518,6 +382,7 @@ export function JobChatRoom({ threadId, userId }: Props) {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Type a message..."
+            maxLength={4000}
             className="chat-textarea w-full h-10 min-h-[40px] max-h-[120px] rounded-[20px] py-[9px] px-4 resize-none text-sm leading-[22px] bg-[var(--color-surface)] border border-[var(--color-border-light)] shadow-[0_1px_1px_rgba(0,0,0,0.06)] focus:border-[var(--color-primary)] focus:ring-0 focus:outline-none text-[var(--color-text)] transition-colors box-border block"
             rows={1}
             onKeyDown={(e) => {
@@ -530,7 +395,7 @@ export function JobChatRoom({ threadId, userId }: Props) {
         </div>
         <button
           type="submit"
-          disabled={!input.trim() || sending}
+          disabled={!input.trim()}
           aria-label="Send message"
           className="shrink-0 w-10 h-10 mb-0 flex items-center justify-center rounded-full transition-all active:scale-95 disabled:opacity-50 cursor-pointer shadow-xs"
           style={{
@@ -538,15 +403,42 @@ export function JobChatRoom({ threadId, userId }: Props) {
             color: input.trim() ? "white" : "var(--color-text-tertiary)",
           }}
         >
-          {sending ? (
-            <span className="spinner-sm" style={{ borderTopColor: "white" }} />
-          ) : (
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5 ml-0.5">
               <path d="M3.478 2.404a.75.75 0 0 0-.926.941l2.432 7.905H13.5a.75.75 0 0 1 0 1.5H4.984l-2.432 7.905a.75.75 0 0 0 .926.94 60.519 60.519 0 0 0 18.445-8.986.75.75 0 0 0 0-1.218A60.517 60.517 0 0 0 3.478 2.404Z" />
             </svg>
-          )}
         </button>
       </form>
     </div>
+  );
+}
+
+const RECEIPT_LABEL = { sending: "Sending", sent: "Sent", seen: "Seen" } as const;
+
+/** Clock while sending, one tick once saved, two blue ticks once the other person has seen it. */
+function ReceiptIcon({ receipt }: { receipt: "sending" | "sent" | "seen" }) {
+  const tick = "m4.5 12.75 6 6 9-13.5";
+  return (
+    <span role="img" aria-label={RECEIPT_LABEL[receipt]} title={RECEIPT_LABEL[receipt]} className="ml-0.5 flex items-center">
+      <svg
+        width="15"
+        height="12"
+        viewBox={receipt === "sending" ? "0 0 24 24" : "0 0 30 24"}
+        fill="none"
+        stroke={receipt === "seen" ? "#53bdeb" : "currentColor"}
+        strokeWidth={3}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        {receipt === "sending" ? (
+          <path d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+        ) : (
+          <>
+            <path d={tick} />
+            {receipt === "seen" && <path d={tick} transform="translate(7 0)" />}
+          </>
+        )}
+      </svg>
+    </span>
   );
 }

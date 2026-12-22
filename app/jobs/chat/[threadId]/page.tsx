@@ -9,5 +9,5 @@ export default async function JobChatPage({ params }: { params: Promise<{ thread
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
-  return <JobChatRoom threadId={threadId} userId={user.id} />;
+  return <JobChatRoom key={threadId} threadId={threadId} />;
 }

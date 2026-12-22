@@ -1,7 +1,8 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notify } from "@/lib/referrals";
+import { signalThread } from "@/lib/chat/signal";
 
 /** Giver posts the referral link (or code) in the chat. Starts the seeker's confirmation step. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -52,6 +53,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     sender_id: user.id,
     body: `Referral submitted: ${cleanLink}`,
   });
+  after(() => signalThread(req.thread_id));
 
   await notify(
     req.seeker_id,

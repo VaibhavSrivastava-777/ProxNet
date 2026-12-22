@@ -1,0 +1,39 @@
+/** Client-side message list rules for the referral chat. Pure functions, no React. */
+
+export type LocalState = "sending" | "sent" | "failed";
+
+export type ChatMessage = {
+  id: string;
+  body: string;
+  created_at: string;
+  isOwn: boolean;
+  isSystem?: boolean;
+  /** Set only on messages written on this device that the server list has not returned yet. */
+  local?: LocalState;
+  error?: string;
+};
+
+export type Receipt = "sending" | "failed" | "sent" | "seen";
+
+/** Server list plus this device's messages the server has not returned yet. IDs match, so no duplicates. */
+export function mergeMessages(server: ChatMessage[], current: ChatMessage[]): ChatMessage[] {
+  const known = new Set(server.map((m) => m.id));
+  return [...server, ...current.filter((m) => m.local && !known.has(m.id))];
+}
+
+/** "Seen" only once the other person has had this message on screen. */
+export function receiptFor(m: ChatMessage, otherLastReadAt: string | null): Receipt {
+  if (m.local === "sending" || m.local === "failed") return m.local;
+  if (otherLastReadAt && Date.parse(otherLastReadAt) >= Date.parse(m.created_at)) return "seen";
+  return "sent";
+}
+
+/** After a reload, a send that never finished is offered for retry. Retrying reuses the ID, so it is safe. */
+export function restoreCached(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((m) => (m.local === "sending" ? { ...m, local: "failed" as const } : m));
+}
+
+export function lastIncoming(messages: ChatMessage[]): ChatMessage | null {
+  for (let i = messages.length - 1; i >= 0; i--) if (!messages[i].isOwn) return messages[i];
+  return null;
+}
