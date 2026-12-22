@@ -55,7 +55,8 @@ export const greenhouseStrategy: ScrapeStrategy = async (boardToken) => {
     title: j.title,
     location: j.location?.name || "Remote",
     url: j.absolute_url,
-    posted_at: j.updated_at || new Date().toISOString(),
+    // first_published is when the job went live; updated_at moves whenever the posting is edited.
+    posted_at: j.first_published || j.updated_at || "",
     description: stripHtml(j.content || j.title),
     source: "greenhouse",
   }));
@@ -85,7 +86,7 @@ export const ashbyStrategy: ScrapeStrategy = async (boardToken) => {
     title: j.title,
     location: j.location?.name || "Remote",
     url: j.jobUrl,
-    posted_at: j.publishedAt || new Date().toISOString(),
+    posted_at: j.publishedAt || "",
     description: stripHtml(j.descriptionHtml || j.descriptionPlain || j.title),
     source: "ashby",
   }));
@@ -115,7 +116,7 @@ export const smartrecruitersStrategy: ScrapeStrategy = async (boardToken) => {
             title: j.name,
             location: j.location?.city || "Remote",
             url: `https://jobs.smartrecruiters.com/${boardToken}/${j.id}`,
-            posted_at: j.releasedDate || new Date().toISOString(),
+            posted_at: j.releasedDate || "",
             description: stripHtml(
               detailData.jobAd?.sections?.jobDescription?.text || j.name
             ),
@@ -137,7 +138,7 @@ export const workableStrategy: ScrapeStrategy = async (boardToken) => {
     title: j.title,
     location: j.city || j.country || "Remote",
     url: j.url,
-    posted_at: j.created_at || new Date().toISOString(),
+    posted_at: j.created_at || "",
     description: stripHtml(j.description || j.title),
     source: "workable",
   }));
@@ -152,7 +153,7 @@ export const breezyStrategy: ScrapeStrategy = async (boardToken) => {
     title: j.name,
     location: j.location?.name || j.location?.city || "Remote",
     url: j.url,
-    posted_at: j.creation_date || new Date().toISOString(),
+    posted_at: j.creation_date || "",
     description: stripHtml(j.description || j.name),
     source: "breezy",
   }));
@@ -167,7 +168,7 @@ export const recruiteeStrategy: ScrapeStrategy = async (boardToken) => {
     title: j.title,
     location: j.location || "Remote",
     url: j.careers_url,
-    posted_at: j.published_at || new Date().toISOString(),
+    posted_at: j.published_at || "",
     description: stripHtml(j.description || j.title),
     source: "recruitee",
   }));
@@ -258,7 +259,7 @@ export const successfactorsSitemapStrategy: ScrapeStrategy = async (
       const title = titleMatch ? stripHtml(titleMatch[1]).trim() : "";
       const url = linkMatch ? linkMatch[1].trim() : "";
       const description = descMatch ? stripHtml(descMatch[1]).trim() : "";
-      const posted_at = pubDateMatch ? new Date(pubDateMatch[1].trim()).toISOString() : new Date().toISOString();
+      const posted_at = pubDateMatch ? new Date(pubDateMatch[1].trim()).toISOString() : "";
 
       if (title && url) {
         // Simple location extraction from url or title
@@ -327,7 +328,7 @@ export const successfactorsSitemapStrategy: ScrapeStrategy = async (
         title: title || "Job Opportunity",
         location: location || "India",
         url: cleanUrl,
-        posted_at: entry.lastmod ? new Date(entry.lastmod).toISOString() : new Date().toISOString(),
+        posted_at: entry.lastmod ? new Date(entry.lastmod).toISOString() : "",
         description: desc,
         source: "successfactors_sitemap",
       };
@@ -489,7 +490,7 @@ export const customStrategy: ScrapeStrategy = async (boardUrl, companyName) => {
     title: j.title || "Job Opportunity",
     location: j.location || "Remote",
     url: j.url || boardUrl,
-    posted_at: new Date().toISOString(),
+    posted_at: "", // the page shows no date
     description: j.description || j.title || "",
     source: "firecrawl_extract"
   }));
@@ -558,7 +559,7 @@ export const zwayamStrategy: ScrapeStrategy = async (boardUrl, companyName) => {
     const stamp = c.url.match(/-(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\d*(?:\?|$)/);
     const posted_at = stamp
       ? new Date(Date.UTC(+stamp[1], +stamp[2] - 1, +stamp[3], +stamp[4], +stamp[5], +stamp[6])).toISOString()
-      : new Date().toISOString();
+      : "";
     jobs.push({
       title: c.title,
       location: c.location || "India",
@@ -606,7 +607,7 @@ export const oracleStrategy: ScrapeStrategy = async (boardUrl, companyName) => {
             title: j.Title || "Job Opportunity",
             location: j.PrimaryLocation || j.PrimaryLocationCountry || "Remote",
             url: directUrl,
-            posted_at: j.PostedDate ? new Date(j.PostedDate).toISOString() : new Date().toISOString(),
+            posted_at: j.PostedDate ? new Date(j.PostedDate).toISOString() : "",
             description: j.Title || "",
             source: "oracle_cx_api"
           };
@@ -645,7 +646,7 @@ export const amazonStrategy: ScrapeStrategy = async (boardUrl, companyName) => {
           title: j.title || "Job Opportunity",
           location: j.location_name || j.city || "India",
           url: j.job_path ? `https://www.amazon.jobs${j.job_path}` : (j.url || boardUrl),
-          posted_at: j.posted_date ? new Date(j.posted_date).toISOString() : new Date().toISOString(),
+          posted_at: j.posted_date ? new Date(j.posted_date).toISOString() : "",
           description: stripHtml(j.description || j.basic_qualifications || j.title),
           source: "amazon_api",
         }));

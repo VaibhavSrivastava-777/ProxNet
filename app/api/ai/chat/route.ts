@@ -1,3 +1,4 @@
+import { jobCutoffIso } from "@/lib/jobs/job-filters";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -93,6 +94,7 @@ export async function POST(request: Request) {
     const { data: jobsData } = await supabase
       .from("scraped_jobs")
       .select("id, title, company, location")
+      .gte("posted_at", jobCutoffIso())
       .order("created_at", { ascending: false })
       .limit(60);
 
