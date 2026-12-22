@@ -31,6 +31,10 @@ import com.google.android.gms.auth.GoogleAuthUtil
 
 class MainActivity : AppCompatActivity() {
 
+    companion object {
+        const val HOME = "https://www.proxnet.in"
+    }
+
     private lateinit var webView: WebView
     @Volatile var fcmToken: String? = null
 
@@ -69,41 +73,50 @@ class MainActivity : AppCompatActivity() {
             WebView.setWebContentsDebuggingEnabled(true)
         }
 
-        // Check if app was launched via notification click containing redirect URL
-        val redirectUrl = intent?.getStringExtra("url")
-        if (!redirectUrl.isNullOrEmpty()) {
-            val fullUrl = if (redirectUrl.startsWith("http://") || redirectUrl.startsWith("https://")) {
-                redirectUrl
-            } else if (redirectUrl.startsWith("/")) {
-                "https://www.proxnet.in$redirectUrl"
-            } else {
-                "https://www.proxnet.in/$redirectUrl"
-            }
-            android.util.Log.d("ProxNetWebView", "Loading redirect URL: $fullUrl")
-            webView.loadUrl(fullUrl)
-        } else {
-            android.util.Log.d("ProxNetWebView", "Loading default URL: https://www.proxnet.in")
-            webView.loadUrl("https://www.proxnet.in")
-        }
+        // Loads the page from a tapped notification, or the home page.
+        webView.loadUrl(internalUrl(intent?.getStringExtra("url")) ?: HOME)
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        
-        // Handle URL load if intent changes while app is running
-        val redirectUrl = intent?.getStringExtra("url")
-        if (!redirectUrl.isNullOrEmpty()) {
-            val fullUrl = if (redirectUrl.startsWith("http://") || redirectUrl.startsWith("https://")) {
-                redirectUrl
-            } else if (redirectUrl.startsWith("/")) {
-                "https://www.proxnet.in$redirectUrl"
-            } else {
-                "https://www.proxnet.in/$redirectUrl"
-            }
-            android.util.Log.d("ProxNetWebView", "Loading redirect URL on new intent: $fullUrl")
-            webView.loadUrl(fullUrl)
+        val url = internalUrl(intent?.getStringExtra("url")) ?: return
+        // The page already loaded can switch to it instantly. If it cannot, load the address in full.
+        val path = org.json.JSONObject.quote(url.removePrefix(HOME).ifEmpty { "/" })
+        webView.evaluateJavascript("!!(window.onAndroidOpenUrl && window.onAndroidOpenUrl($path))") { opened ->
+            if (opened != "true") webView.loadUrl(url)
         }
+    }
+
+    /** Full ProxNet address, or null. Other apps can start this screen, so other sites are never loaded here. */
+    private fun internalUrl(raw: String?): String? {
+        if (raw.isNullOrEmpty()) return null
+        val url = if (raw.startsWith("https://")) raw else HOME + "/" + raw.trimStart('/')
+        val host = Uri.parse(url).host?.lowercase()
+        if (host != "www.proxnet.in" && host != "proxnet.in") return null
+        return url.replaceFirst("https://proxnet.in", HOME)
+    }
+
+    private var started = false
+    private var openThread: String? = null
+
+    override fun onStart() {
+        super.onStart()
+        started = true
+        updateVisibleChat()
+    }
+
+    override fun onStop() {
+        started = false
+        updateVisibleChat()
+        super.onStop()
+    }
+
+    /** While a chat is on screen, its messages raise no notification, and any earlier one is cleared. */
+    private fun updateVisibleChat() {
+        val thread = if (started) openThread else null
+        ChatNotifications.visibleThread = thread
+        if (thread != null) ChatNotifications.clear(this, thread)
     }
 
     private fun configureWebView() {
@@ -137,6 +150,14 @@ class MainActivity : AppCompatActivity() {
             override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
                 if (url == null) return false
                 return handleExternalIntent(url)
+            }
+
+            // Also called when the page changes address without a reload, which is how the web app moves around.
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                val parts = url?.let { Uri.parse(it).pathSegments } ?: emptyList()
+                openThread = if (parts.size == 3 && parts[0] == "jobs" && parts[1] == "chat") parts[2] else null
+                updateVisibleChat()
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
@@ -555,6 +576,12 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getFCMToken(): String {
             return activity.fcmToken ?: ""
+        }
+
+        /** Tells the server which kind of push this version understands. Older versions do not have this. */
+        @JavascriptInterface
+        fun getPushPlatform(): String {
+            return "android2"
         }
 
         @JavascriptInterface

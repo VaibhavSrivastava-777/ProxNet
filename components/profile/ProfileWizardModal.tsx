@@ -1,5 +1,6 @@
 "use client";
 
+import { androidPushPlatform } from "@/lib/android-push";
 import { useState, useEffect, useRef, useCallback } from "react";
 import type { User } from "@/lib/types";
 import {
@@ -412,7 +413,7 @@ export function ProfileWizardModal({
           const regRes = await fetch("/api/fcm/register", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ token: currentToken, platform: "android" }),
+            body: JSON.stringify({ token: currentToken, platform: androidPushPlatform() }),
           });
           if (regRes.ok) {
             const regData = await regRes.json();
