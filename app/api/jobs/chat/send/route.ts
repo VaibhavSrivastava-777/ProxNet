@@ -91,7 +91,7 @@ export async function POST(request: Request) {
         title: `New Message from ${me.alias}`,
         body: body.length > 80 ? body.substring(0, 80) + "..." : body,
         url,
-        data: { threadId, type: "chat_message", soundType: "message", sound: "default", senderAlias: me.alias },
+        data: { threadId, messageId: msg.id, text: body.slice(0, 500), type: "chat_message", soundType: "message", sound: "default", senderAlias: me.alias },
       });
     } catch (e) {
       console.error("Failed to send notification", e);

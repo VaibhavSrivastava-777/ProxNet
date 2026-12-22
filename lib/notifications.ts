@@ -3,6 +3,7 @@ import { fcmMessaging } from "./firebase-admin";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { deduplicateNotifications, getNotificationDeduplicationKey } from "./notification-deduplication";
 import { isReferralEmailType } from "./email-policy";
+import { ANDROID_BUILDS_CHAT_PUSH } from "./android-push";
 
 /**
  * Frames FCM notification title and body into concise, complete sentences
@@ -153,8 +154,10 @@ export async function sendNotification(
       click_action: `https://www.proxnet.in${url}`,
       type: String(data?.type || "general"),
     };
+    // The longer text is only for the Android app, which shows whole messages. Pushes are limited to 4 KB.
+    const { text: fullText, ...pushData } = data ?? {};
     if (data) {
-      for (const [key, val] of Object.entries(data)) {
+      for (const [key, val] of Object.entries(pushData)) {
         if (val !== undefined && val !== null) {
           stringifiedData[key] = typeof val === "object" ? JSON.stringify(val) : String(val);
         }
@@ -164,12 +167,24 @@ export async function sendNotification(
     for (const tokenRecord of fcmTokens) {
       try {
         const isIos = tokenRecord.platform === "ios";
+        const newAndroid = tokenRecord.platform === ANDROID_BUILDS_CHAT_PUSH;
+
+        if (newAndroid && data?.type === "chat_message") {
+          // No notification part: with one, Android shows it by itself and the app cannot group it or add Reply.
+          await fcmMessaging.send({
+            token: tokenRecord.token,
+            data: { ...stringifiedData, title: fcmTitle, body: fcmBody, text: String(fullText ?? body) },
+            android: { priority: "high" },
+          });
+          fcmSuccessCount++;
+          continue;
+        }
 
         const webpushNotification: Record<string, any> = {
           icon: "https://www.proxnet.in/logo.png",
           badge: "https://www.proxnet.in/icons/icon-96.png",
           silent: false,
-          data: { url, ...data },
+          data: { url, ...pushData },
         };
         // One notification per chat: a newer message replaces the older one.
         const chatTag = data?.threadId ? `chat-${data.threadId}` : null;
@@ -205,7 +220,7 @@ export async function sendNotification(
               sound: "default",
               defaultSound: true,
               defaultVibrateTimings: true,
-              icon: "@mipmap/ic_launcher",
+              icon: newAndroid ? "ic_notification" : "@mipmap/ic_launcher",
             },
           },
           apns: {

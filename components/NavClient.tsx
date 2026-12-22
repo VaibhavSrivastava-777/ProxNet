@@ -1,5 +1,6 @@
 "use client";
 
+import { androidPushPlatform } from "@/lib/android-push";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
@@ -433,7 +434,7 @@ export function NavClient({ session, userName, userId, profileComplete = false }
           const regRes = await fetch("/api/fcm/register", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ token, platform: "android" }),
+            body: JSON.stringify({ token, platform: androidPushPlatform() }),
           });
           if (regRes.ok) {
             const regData = await regRes.json();
@@ -585,16 +586,26 @@ export function NavClient({ session, userName, userId, profileComplete = false }
 
   // A tapped notification opens its page inside the running app, without a full reload.
   useEffect(() => {
-    if (!("serviceWorker" in navigator)) return;
-    const onMessage = (event: MessageEvent) => {
-      const { type, url } = event.data ?? {};
-      if (type !== "proxnet:open" || typeof url !== "string" || !url.startsWith("/") || url.startsWith("//")) return;
-      event.ports[0]?.postMessage("ok");
+    const open = (url: unknown): boolean => {
+      if (typeof url !== "string" || !url.startsWith("/") || url.startsWith("//")) return false;
       if (url === pathnameRef.current) window.dispatchEvent(new CustomEvent("proxnet:chat-activity", { detail: { url } }));
       else router.push(url);
+      return true;
     };
-    navigator.serviceWorker.addEventListener("message", onMessage);
-    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+    // Called by the Android app.
+    const w = window as unknown as { onAndroidOpenUrl?: (url: unknown) => boolean };
+    w.onAndroidOpenUrl = open;
+
+    const onMessage = (event: MessageEvent) => {
+      const { type, url } = event.data ?? {};
+      if (type === "proxnet:open" && open(url)) event.ports[0]?.postMessage("ok");
+    };
+    const worker = "serviceWorker" in navigator ? navigator.serviceWorker : null;
+    worker?.addEventListener("message", onMessage);
+    return () => {
+      delete w.onAndroidOpenUrl;
+      worker?.removeEventListener("message", onMessage);
+    };
   }, [router]);
 
   // Contextual triggers for push notification modal (e.g. entering chat rooms)
