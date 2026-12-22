@@ -2,6 +2,7 @@
 
 import { nextAction, reminderAvailability, stageClock } from "@/lib/referral-next-actions";
 import { ReferralDetailsPrompt } from "@/components/referrals/ReferralDetailsPrompt";
+import { CompanyPendingPrompt } from "@/components/referrals/CompanyPendingPrompt";
 import { ProfessionalList } from "@/components/referrals/ProfessionalCard";
 import { GiverQueue } from "@/components/referrals/GiverQueue";
 import { CompanyTile } from "@/components/referrals/ui";
@@ -299,6 +300,8 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
           }}
         />
       )}
+
+      <CompanyPendingPrompt onSaved={loadHub} />
 
       {notice && <Toast notice={notice} onDismiss={dismissNotice} />}
 
