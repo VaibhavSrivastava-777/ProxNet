@@ -12,6 +12,7 @@
  */
 import { createHmac, randomInt, timingSafeEqual } from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { findCompanyByDomain } from "@/lib/company-domain";
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { notify } from "@/lib/referrals";
 
@@ -276,11 +277,8 @@ export async function confirmWorkEmailCode(
     return { ok: true, domain, company: profile?.last_employer?.trim() || null, needsCompany: false };
   }
 
-  const { data: byDomain } = await supabase
-    .from("companies")
-    .select("name")
-    .ilike("domain", domain)
-    .maybeSingle();
+  // Subdomains count: a work email on gds.ey.com joins the company registered for ey.com.
+  const byDomain = await findCompanyByDomain(supabase, domain);
 
   // The company is locked once set. A renewed verification keeps the existing company.
   const { data: current } = await supabase.from("users").select("company").eq("id", userId).single();
@@ -335,11 +333,7 @@ export async function setVerifiedCompany(userId: string, rawName: unknown): Prom
 
   const domain = user.work_email_domain.toLowerCase();
 
-  const { data: byDomain } = await supabase
-    .from("companies")
-    .select("name")
-    .ilike("domain", domain)
-    .maybeSingle();
+  const byDomain = await findCompanyByDomain(supabase, domain);
   if (byDomain) {
     // Another verified professional on this domain already named the company.
     if (normalizeCompany(byDomain.name) !== normalizeCompany(name)) {
