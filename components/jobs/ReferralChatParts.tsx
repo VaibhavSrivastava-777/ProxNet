@@ -178,9 +178,9 @@ export function ReferralLinkCard({ value }: { value: string }) {
   }
 
   return (
-    <div className="flex w-64 max-w-full flex-col gap-2 pb-3">
+    <div className="flex w-64 max-w-full flex-col gap-2 pb-1">
       <p className="m-0 text-sm font-semibold">{href ? "Referral link" : "Referral code"}</p>
-      <p className="m-0 select-text break-all text-sm">{value}</p>
+      <p className="m-0 break-all text-sm">{value}</p>
       <div className="flex gap-2">
         {href && (
           <a href={href} target="_blank" rel="noopener noreferrer nofollow" className="btn btn-primary btn-sm flex-1 no-underline">
@@ -198,7 +198,7 @@ export function ReferralLinkCard({ value }: { value: string }) {
 /** Message text with tappable https links. */
 export function MessageText({ body }: { body: string }) {
   return (
-    <p className="m-0 select-text whitespace-pre-wrap break-words text-[14.5px] leading-normal">
+    <p className="m-0 whitespace-pre-wrap break-words text-[14.5px] leading-normal">
       {linkParts(body).map((part, i) =>
         part.href ? (
           <a key={i} href={part.href} target="_blank" rel="noopener noreferrer nofollow" className="underline">

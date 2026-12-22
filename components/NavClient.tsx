@@ -383,7 +383,8 @@ export function NavClient({ session, userName, userId, profileComplete = false }
         // Toast message upon login if credits have fallen below 10 (session-deduped)
         if (balance < 10) {
           const warned = sessionStorage.getItem("proxnet_low_credits_login_warned");
-          if (!warned) {
+          // Not shown in a chat (see the toast list), so wait for a later page load.
+          if (!warned && !isChatRoom) {
             sessionStorage.setItem("proxnet_low_credits_login_warned", "true");
             setTimeout(() => {
               triggerToast({
@@ -471,17 +472,8 @@ export function NavClient({ session, userName, userId, profileComplete = false }
       return;
     }
 
-    // Register static sw.js and dynamic firebase-messaging-sw.js
-    navigator.serviceWorker.register("/sw.js").catch(err => console.error("SW sw.js registration failed:", err));
-    
-    const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY || "";
-    const authDomain = process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || "";
-    const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "";
-    const messagingSenderId = process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || "";
-    const appId = process.env.NEXT_PUBLIC_FIREBASE_APP_ID || "";
-    const query = `?apiKey=${encodeURIComponent(apiKey)}&authDomain=${encodeURIComponent(authDomain)}&projectId=${encodeURIComponent(projectId)}&messagingSenderId=${encodeURIComponent(messagingSenderId)}&appId=${encodeURIComponent(appId)}`;
-    
-    navigator.serviceWorker.register(`/firebase-messaging-sw.js${query}`, { scope: "/" }).catch(err => console.error("SW FCM registration failed:", err));
+    // One worker handles push, opening notifications and offline support.
+    import("@/lib/firebase-client").then(({ getFcmRegistration }) => getFcmRegistration()).catch(() => {});
 
     const checkPermission = async () => {
       if (typeof Notification === "undefined") return;
@@ -545,6 +537,7 @@ export function NavClient({ session, userName, userId, profileComplete = false }
                   icon: "https://www.proxnet.in/logo.png",
                   badge: "https://www.proxnet.in/icons/icon-96.png",
                   data: { url, ...payload.data },
+                  ...(payload.data?.threadId ? { tag: `chat-${payload.data.threadId}` } : {}),
                 };
                 if (!isIosUser) {
                   (options as any).vibrate = [200, 100, 200];
@@ -589,6 +582,20 @@ export function NavClient({ session, userName, userId, profileComplete = false }
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     };
   }, [session, isIosUser]);
+
+  // A tapped notification opens its page inside the running app, without a full reload.
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      const { type, url } = event.data ?? {};
+      if (type !== "proxnet:open" || typeof url !== "string" || !url.startsWith("/") || url.startsWith("//")) return;
+      event.ports[0]?.postMessage("ok");
+      if (url === pathnameRef.current) window.dispatchEvent(new CustomEvent("proxnet:chat-activity", { detail: { url } }));
+      else router.push(url);
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, [router]);
 
   // Contextual triggers for push notification modal (e.g. entering chat rooms)
   useEffect(() => {
@@ -1609,8 +1616,9 @@ export function NavClient({ session, userName, userId, profileComplete = false }
       {session && !isChatRoom && <WelcomeBox profileComplete={profileComplete} />}
 
       {/* Real-time In-App Toasts List */}
-      <div className="fixed bottom-20 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
-        {toasts.map((t) => {
+      {/* In a chat: below the header instead of over the newest messages, and without account notices. */}
+      <div className={`fixed ${isChatRoom ? "top-20" : "bottom-20"} right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none`}>
+        {toasts.filter((t) => !isChatRoom || t.url !== "/profile").map((t) => {
           const delta = swipeDelta[t.id] ?? 0;
           return (
             <div

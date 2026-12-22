@@ -33,20 +33,15 @@ function runTests() {
   assert(notificationsCode.includes("aps: {"), "Configures APS dictionary");
   assert(notificationsCode.includes("alert: {"), "Provides visual alert payload for Apple APNs");
 
-  // Test 2: public/firebase-messaging-sw.js handles iOS WebKit safely
-  const swPath = join(root, "public", "firebase-messaging-sw.js");
-  assert(existsSync(swPath), "public/firebase-messaging-sw.js exists");
-  const swCode = readFileSync(swPath, "utf-8");
-  assert(swCode.includes("const isIOS = /iPad|iPhone|iPod/.test"), "Service Worker detects iOS environment");
-  assert(swCode.includes("if (!isIOS) {"), "Does not pass vibrate/renotify on iOS");
-  assert(swCode.includes("try {") && swCode.includes("catch (err)"), "Wraps showNotification in try/catch fallback");
+  // Test 2: one service worker
+  assert(!existsSync(join(root, "public", "firebase-messaging-sw.js")), "Only one copy of the service worker exists");
 
   // Test 3: app/firebase-messaging-sw.js/route.ts handles iOS WebKit safely
   const swRoutePath = join(root, "app", "firebase-messaging-sw.js", "route.ts");
   assert(existsSync(swRoutePath), "app/firebase-messaging-sw.js/route.ts exists");
   const swRouteCode = readFileSync(swRoutePath, "utf-8");
-  assert(swRouteCode.includes("const isIOS = /iPad|iPhone|iPod/.test"), "SW route detects iOS environment");
-  assert(swRouteCode.includes("if (!isIOS) {"), "SW route strips actions & vibrate for iOS");
+  assert(!/vibrate|renotify|actions:/.test(swRouteCode), "Service worker uses no options that iOS rejects");
+  assert(swRouteCode.includes("if (payload.notification) return;"), "Service worker does not show a push twice");
 
   // Test 4: ProfileForm.tsx displays "✓ Enabled on this device" when permission is granted
   const profileFormPath = join(root, "components", "profile", "ProfileForm.tsx");

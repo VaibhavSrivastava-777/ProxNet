@@ -8,6 +8,9 @@ import { lastIncoming, mergeMessages, restoreCached, type ChatMessage } from "./
 
 /** Safety net when the live signal does not arrive. Runs only while the chat is on screen. */
 const REFRESH_MS = 5000;
+/** How often "typing" is sent, and how long it shows after the last one. */
+const TYPING_SEND_MS = 2000;
+const TYPING_SHOW_MS = 4000;
 
 export type ThreadInfo = {
   status: string;
@@ -22,22 +25,28 @@ export type ThreadInfo = {
   topic: string;
 };
 
-function readCache(key: string): ChatMessage[] {
+function readCache(key: string): { messages: ChatMessage[]; thread: ThreadInfo | null } {
   try {
     const cached = JSON.parse(sessionStorage.getItem(key) ?? "null");
-    return Array.isArray(cached?.messages) ? restoreCached(cached.messages) : [];
-  } catch {
-    return [];
-  }
+    if (Array.isArray(cached?.messages)) return { messages: restoreCached(cached.messages), thread: cached.thread ?? null };
+  } catch {}
+  return { messages: [], thread: null };
 }
 
-/** Messages, delivery state and live updates for one referral chat. */
+/**
+ * Messages, delivery state and live updates for one referral chat.
+ * Nothing counts as read unless the newest message is on screen (`newestVisible`).
+ */
 export function useJobChat(threadId: string) {
-  const cacheKey = `job_chat_v2_${threadId}`;
+  const cacheKey = `job_chat_v3_${threadId}`;
   const [thread, setThread] = useState<ThreadInfo | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [typing, setTyping] = useState(false);
+  const [newestVisible, setNewestVisible] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const typingSentAt = useRef(0);
+  const sendTyping = useRef<(() => void) | null>(null);
   const loading = useRef(false);
   const again = useRef(false);
   const lastPayload = useRef("");
@@ -79,6 +88,7 @@ export function useJobChat(threadId: string) {
               playNotificationSound("message");
             } catch {}
           }
+          if (newest !== lastHeard.current) setTyping(false);
           lastHeard.current = newest;
         } catch {
           setLoadError("You're offline or the connection is slow. Trying again…");
@@ -99,7 +109,9 @@ export function useJobChat(threadId: string) {
     };
     // The cached copy shows first. It is read after mount because the server render cannot see it.
     const first = setTimeout(() => {
-      setMessages((prev) => (prev.length > 0 ? prev : readCache(cacheKey)));
+      const cached = readCache(cacheKey);
+      setMessages((prev) => (prev.length > 0 ? prev : cached.messages));
+      setThread((prev) => prev ?? cached.thread);
       void refresh();
     }, 0);
     const timer = setInterval(visibleRefresh, REFRESH_MS);
@@ -119,25 +131,45 @@ export function useJobChat(threadId: string) {
 
   // Live signal. It carries no content: the message itself is loaded through the API.
   const topic = thread?.topic;
+  const side = thread?.referral?.viewer ?? null;
   useEffect(() => {
     if (!topic) return;
+    let hide: ReturnType<typeof setTimeout> | undefined;
     const supabase = createBrowserClient();
     const channel = supabase
       .channel(topic)
       .on("broadcast", { event: "changed" }, () => void refresh())
+      .on("broadcast", { event: "typing" }, ({ payload }) => {
+        // The same person may have the chat open on another device.
+        if (!side || !payload?.side || payload.side === side) return;
+        setTyping(true);
+        clearTimeout(hide);
+        hide = setTimeout(() => setTyping(false), TYPING_SHOW_MS);
+      })
       .subscribe((status) => {
+        const live = status === "SUBSCRIBED";
+        sendTyping.current =
+          live && side ? () => void channel.send({ type: "broadcast", event: "typing", payload: { side } }) : null;
         // Covers anything sent while the connection was being made.
-        if (status === "SUBSCRIBED") void refresh();
+        if (live) void refresh();
       });
     return () => {
+      clearTimeout(hide);
+      sendTyping.current = null;
       void supabase.removeChannel(channel);
     };
-  }, [topic, refresh]);
+  }, [topic, side, refresh]);
+
+  const notifyTyping = useCallback(() => {
+    if (Date.now() - typingSentAt.current < TYPING_SEND_MS) return;
+    typingSentAt.current = Date.now();
+    sendTyping.current?.();
+  }, []);
 
   // Tell the other person their message was seen, only while this chat is really on screen.
   const newestIncomingId = thread ? (lastIncoming(messages)?.id ?? null) : null;
   useEffect(() => {
-    if (!newestIncomingId) return;
+    if (!newestIncomingId || !newestVisible) return;
     const markRead = async () => {
       if (document.visibilityState !== "visible" || lastReadSent.current === newestIncomingId) return;
       lastReadSent.current = newestIncomingId;
@@ -149,6 +181,9 @@ export function useJobChat(threadId: string) {
         });
         if (!res.ok) throw new Error(String(res.status));
         window.dispatchEvent(new Event("proxnet:chat-read"));
+        // Clear this chat's notifications from the phone's tray.
+        const worker = await navigator.serviceWorker?.getRegistration();
+        for (const n of (await worker?.getNotifications({ tag: `chat-${threadId}` })) ?? []) n.close();
       } catch {
         lastReadSent.current = null; // the next tick tries again
       }
@@ -160,14 +195,14 @@ export function useJobChat(threadId: string) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", markRead);
     };
-  }, [newestIncomingId, threadId]);
+  }, [newestIncomingId, newestVisible, threadId]);
 
   useEffect(() => {
     if (messages.length === 0) return;
     try {
-      sessionStorage.setItem(cacheKey, JSON.stringify({ messages }));
+      sessionStorage.setItem(cacheKey, JSON.stringify({ messages, thread }));
     } catch {}
-  }, [messages, cacheKey]);
+  }, [messages, thread, cacheKey]);
 
   const deliver = useCallback(
     async (id: string, body: string) => {
@@ -214,5 +249,5 @@ export function useJobChat(threadId: string) {
     [deliver]
   );
 
-  return { thread, messages, loadError, send, retry, refresh };
+  return { thread, messages, typing, notifyTyping, setNewestVisible, loadError, send, retry, refresh };
 }

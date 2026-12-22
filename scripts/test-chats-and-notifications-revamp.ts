@@ -55,13 +55,13 @@ function runTests() {
   assert(chatRouteContent.includes("otherUser.source === \"simulated\""), "chat POST route preserves simulated bot persona replies");
 
   // Test 4: firebase-messaging-sw.js tab focus & navigation
-  const swPath = join(root, "public", "firebase-messaging-sw.js");
+  const swPath = join(root, "app", "firebase-messaging-sw.js", "route.ts");
   assert(existsSync(swPath), "firebase-messaging-sw.js exists");
   const swContent = readFileSync(swPath, "utf-8");
   assert(swContent.includes("client.navigate(targetUrl)"), "Service Worker uses client.navigate for existing tab");
   assert(swContent.includes("client.focus()"), "Service Worker focuses existing window");
   assert(swContent.includes("clients.openWindow(targetUrl)"), "Service Worker falls back to openWindow");
-  assert(swContent.includes("tag: tag"), "Service Worker uses tag-based deduplication in onBackgroundMessage");
+  assert(swContent.includes("tag: 'chat-'"), "Service Worker uses tag-based deduplication in onBackgroundMessage");
 
   // Test 5: NavClient.tsx 7-day push prompt, contextual triggers, iOS standalone PWA
   const navClientPath = join(root, "components", "NavClient.tsx");

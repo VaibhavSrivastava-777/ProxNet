@@ -45,6 +45,8 @@ export async function getFcmRegistration(): Promise<ServiceWorkerRegistration | 
       return null;
     }
   }
+  // A push token needs an active worker. Do not wait forever if installing it fails.
+  await Promise.race([navigator.serviceWorker.ready, new Promise((resolve) => setTimeout(resolve, 10000))]);
   return reg;
 }
 
