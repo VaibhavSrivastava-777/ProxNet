@@ -96,7 +96,7 @@ export async function getReferralQueue(giverId: string, company: string) {
     const roleEmb = embeddings.get(j.id as string) ?? null;
     const titleKey = normalizeRole(j.title as string);
     const ranked = pool
-      .filter((p) => !blocks.offered.has(`${p.id}|${titleKey}`) && !blocks.settled.has(p.id as string))
+      .filter((p) => !blocks.offered.has(`${p.id}|${titleKey}`))
       .map((p) => ({
         p,
         fit: fitFor({

@@ -98,12 +98,11 @@ export async function POST(request: Request) {
     .limit(MAX_SCORED);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  // Hidden: anyone at this company already offered this role (by any colleague, answered or not),
-  // and anyone who already has a settled referral here.
+  // Hidden: anyone at this company already offered or referred for this role (by any colleague, answered or not).
   const blocks = await getCompanyOfferBlocks(me.company ?? "");
   const roleNorm = normalizeRole(roleTitle);
   const offeredIds = new Set(
-    (people ?? []).filter((p) => blocks.offered.has(`${p.id}|${roleNorm}`) || blocks.settled.has(p.id as string)).map((p) => p.id as string)
+    (people ?? []).filter((p) => blocks.offered.has(`${p.id}|${roleNorm}`)).map((p) => p.id as string)
   );
 
   // Fit needs a role embedding. Without one (no key), candidates are listed unranked.

@@ -32,11 +32,13 @@ function InviteButton({ company, roleTitle }: { company: string; roleTitle: stri
 export function RequestSheet({
   company,
   roleTitle,
+  jobId,
   onCancel,
   onSent,
 }: {
   company: string;
   roleTitle: string;
+  jobId: string | null;
   onCancel: () => void;
   onSent: (text: string) => void;
 }) {
@@ -76,7 +78,7 @@ export function RequestSheet({
     const res = await fetch("/api/referrals", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ giverId, roleTitle, note: message }),
+      body: JSON.stringify({ giverId, roleTitle, jobId, note: message }),
     });
     const json = await res.json().catch(() => ({}));
     setSending(false);
@@ -128,7 +130,7 @@ export function RequestSheet({
 
             <div className="flex flex-col gap-1">
               <label htmlFor="request-note" className="text-sm font-semibold">Message preview</label>
-              <p className="m-0 text-xs text-[var(--color-text-tertiary)]">This is what they will read. Edit it if you like.</p>
+              <p className="m-0 text-xs text-[var(--color-text-tertiary)]">This is what they will read. Edit it if you like. The job link and your fit score are added for them.</p>
               <div className="rounded-lg bg-[var(--color-surface-hover)] p-3 text-sm text-[var(--color-text-secondary)]">
                 {greeting}{message}
               </div>

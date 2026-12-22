@@ -1,5 +1,10 @@
 /** Referral stage rules shown inside the chat. Pure functions, shared by the API and the UI. */
 
+type RoleRef = { title: string; location: string | null; url: string | null };
+
+/** Sent only to the referrer: the job asked about and the fit, or the best fits when no job was named. */
+export type ReferralContext = { job: RoleRef | null; fit: number | null; roles: (RoleRef & { fit: number })[] };
+
 export type ChatReferral = {
   id: string;
   status: string;
@@ -7,6 +12,7 @@ export type ChatReferral = {
   company: string;
   roleTitle: string | null;
   link: string | null;
+  context: ReferralContext | null;
 };
 
 export const STAGES = ["Accepted", "Link posted", "Received"] as const;

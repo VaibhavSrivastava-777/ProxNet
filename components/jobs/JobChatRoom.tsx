@@ -8,6 +8,7 @@ import { readDraft, saveDraft } from "@/lib/chat/draft";
 import { countNewSince, dayLabel, receiptFor, toRows, type ChatMessage } from "@/lib/chat/messages";
 import { closedText, REFERRAL_MESSAGE_PREFIX } from "@/lib/chat/referral-stage";
 import { ClosedNotice, MessageText, NextStep, ReferralLinkCard, StageSteps } from "./ReferralChatParts";
+import { ReferralContextCard } from "@/components/referrals/ReferralContextCard";
 import { RevealBanner } from "./RevealBanner";
 import { ChatSkeleton } from "./ChatSkeleton";
 import { CompanyLogo } from "@/components/qa/QuestionList";
@@ -208,6 +209,11 @@ export function JobChatRoom({ threadId }: { threadId: string }) {
       <div className="relative flex min-h-0 flex-1 flex-col bg-[var(--color-bg)]">
         <div ref={scrollRef} onScroll={onScroll} data-testid="messages" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <div ref={contentRef} className="flex flex-col px-3 py-3">
+            {referral?.context && (
+              <div className="mx-auto mb-3 w-full max-w-md">
+                <ReferralContextCard context={referral.context} company={companyName} />
+              </div>
+            )}
             {!thread && messages.length === 0 && <ChatSkeleton />}
             {thread && messages.length === 0 && (
               <p className="m-0 py-12 text-center text-sm text-[var(--color-text-secondary)]">No messages yet. Say hello.</p>

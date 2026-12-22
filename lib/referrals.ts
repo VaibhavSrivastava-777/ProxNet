@@ -104,6 +104,8 @@ export async function createReferralThread(params: {
   seekerId: string;
   giverId: string;
   company: string;
+  /** The seeker's own first message, shown before the referrer's greeting. */
+  opening?: string | null;
 }): Promise<string> {
   const supabase = createAdminClient();
 
@@ -165,6 +167,13 @@ export async function createReferralThread(params: {
   ]);
   if (partErr) throw partErr;
 
+  if (params.opening) {
+    const { error: openingErr } = await supabase
+      .from("job_messages")
+      .insert({ thread_id: thread.id, sender_id: params.seekerId, body: params.opening });
+    if (openingErr) throw openingErr;
+  }
+
   const { error: msgErr } = await supabase.from("job_messages").insert({
     thread_id: thread.id,
     sender_id: params.giverId,
@@ -186,13 +195,13 @@ export async function notify(userId: string, title: string, body: string, url: s
   }
 }
 
-/** Referral states in which a professional is already working on a referral with the seeker. */
-const ACTIVE_REFERRAL_STATUSES = ["requested", "offered", "accepted", "referral_posted"];
+/** A referral with this professional is still waiting on them. Once the link is posted, the seeker can ask again. */
+const ACTIVE_REFERRAL_STATUSES = ["requested", "offered", "accepted"];
 /** Days a professional who declined the seeker stays out of the seeker's lists. */
 export const DECLINE_COOLDOWN_DAYS = 30;
 
 /**
- * Professionals the seeker should not see again: anyone already working on a referral with
+ * Professionals to leave out of the seeker's lists for now: anyone still working on a referral with
  * them, and anyone who declined them within the cooldown. Declines have no timestamp of their
  * own, so the request's created_at is used.
  */

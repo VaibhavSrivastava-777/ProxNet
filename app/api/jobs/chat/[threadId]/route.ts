@@ -17,7 +17,7 @@ export async function GET(
 
   const supabase = createAdminClient();
 
-  const [{ data: thread, error: threadError }, { data: referral }, { data: rows, error: messagesError }] =
+  const [{ data: thread, error: threadError }, { data: referral }, { data: rows, error: messagesError }, { data: extra }] =
     await Promise.all([
       supabase
         .from("job_threads")
@@ -34,6 +34,8 @@ export async function GET(
         .select("id, sender_id, body, created_at")
         .eq("thread_id", threadId)
         .order("created_at", { ascending: true }),
+      // On its own, so the chat still opens if this column has not been added to the database yet.
+      supabase.from("referral_requests").select("context").eq("thread_id", threadId).eq("giver_id", user.id).limit(1).maybeSingle(),
     ]);
   if (threadError) return NextResponse.json({ error: "Could not load this chat." }, { status: 500 });
 
@@ -52,6 +54,7 @@ export async function GET(
     company: referral.company,
     roleTitle: referral.role_title ?? null,
     link: referral.referral_link ?? null,
+    context: extra?.context ?? null,
   };
 
   let otherContact: string | null = null;

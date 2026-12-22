@@ -48,6 +48,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   // Accept: claim first so a double-click cannot open two chats.
+  // A duplicate error below is possible only until migration 20261225 has been run.
   const { data: claimed, error: claimErr } = await supabase
     .from("referral_requests")
     .update({ status: "accepted", accepted_at: new Date().toISOString() })

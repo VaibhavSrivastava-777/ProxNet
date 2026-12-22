@@ -2,6 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fitFor } from "@/lib/fit/score";
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { getExcludedGiverIds, normalizeCompany, ROLE_WINDOW_DAYS } from "@/lib/referrals";
+import { normalizeRole } from "@/lib/referral-offers";
 import { buildRoleText, embedRoles, MIN_FIT_PERCENT } from "@/lib/referrals-fit";
 import { getGiverSignals, replyTimeLabel } from "@/lib/referral-signals";
 import { escapeLike } from "@/lib/supabase/escape-like";
@@ -39,7 +40,7 @@ export type InProgress = { company: string; status: string; requestId: string };
 
 /**
  * Matches feed for a seeker (UX review section 5). Roles come from the scraped pool, ranked by
- * resume fit when a resume exists. Only roles with verified insiders are listed. Companies with an
+ * resume fit when a resume exists. Only roles with verified insiders are listed. Roles with an
  * active referral (in progress) and insiders the seeker declined recently are left out.
  */
 export async function getMatchesForSeeker(seekerId: string, opts: { offset?: number; limit?: number } = {}) {
@@ -60,7 +61,7 @@ export async function getMatchesForSeeker(seekerId: string, opts: { offset?: num
     getExcludedGiverIds(seekerId),
     supabase
       .from("referral_requests")
-      .select("id, company, status, giver_id")
+      .select("id, company, status, role_title")
       .eq("seeker_id", seekerId)
       .in("status", ACTIVE_STATUSES)
       .limit(100),
@@ -87,8 +88,9 @@ export async function getMatchesForSeeker(seekerId: string, opts: { offset?: num
         .limit(JOB_POOL)
     : { data: [] as Record<string, unknown>[] };
 
-  // In progress: one active referral per company, so every role there is already handled.
-  const inProgressCompanies = new Set((activeRequests ?? []).map((r) => normalizeCompany(r.company)));
+  // In progress: only the role already asked about is left out, not the whole company.
+  const roleKey = (company: string | null, title: string | null) => `${normalizeCompany(company)}|${normalizeRole((title ?? "").slice(0, 80))}`;
+  const inProgressRoles = new Set((activeRequests ?? []).filter((r) => r.role_title).map((r) => roleKey(r.company, r.role_title)));
   const inProgress: InProgress[] = (activeRequests ?? []).map((r) => ({
     company: (r.company as string) ?? "",
     status: r.status as string,
@@ -130,7 +132,7 @@ export async function getMatchesForSeeker(seekerId: string, opts: { offset?: num
   // Only companies with at least one verified professional, so every card has a real referral path.
   const jobs = (jobRows ?? []).filter((j) => {
     const key = normalizeCompany(j.company as string);
-    return key && key !== seekerCompany && !inProgressCompanies.has(key) && (insiderIdsByCompany.get(key)?.length ?? 0) > 0;
+    return key && key !== seekerCompany && !inProgressRoles.has(roleKey(j.company as string, j.title as string)) && (insiderIdsByCompany.get(key)?.length ?? 0) > 0;
   });
 
   // Fill missing role embeddings (cached on the job row) when the seeker has a resume to score against.
