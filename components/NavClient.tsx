@@ -264,6 +264,12 @@ export function NavClient({ session, userName, userId, profileComplete = false }
 
   const recentToastsRef = useRef<Map<string, number>>(new Map());
 
+  // Push and realtime listeners are registered once, so they read the current page from a ref.
+  const pathnameRef = useRef(pathname);
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
+
   const triggerToast = (toast: {
     title: string;
     body: string;
@@ -274,7 +280,9 @@ export function NavClient({ session, userName, userId, profileComplete = false }
     // 1. "Away from chat" check:
     // If the user is actively viewing this exact chat conversation, suppress the overlay toast
     const isChatUrl = toast.url.startsWith("/chat/") || toast.url.startsWith("/jobs/chat/") || toast.url.startsWith("/carpool/chat/");
-    const isActivelyInThisChat = isChatUrl && pathname === toast.url && typeof document !== "undefined" && !document.hidden;
+    // An open chat loads the new message straight away.
+    if (isChatUrl) window.dispatchEvent(new CustomEvent("proxnet:chat-activity", { detail: { url: toast.url } }));
+    const isActivelyInThisChat = isChatUrl && pathnameRef.current === toast.url && typeof document !== "undefined" && !document.hidden;
 
     if (isActivelyInThisChat) {
       return;
@@ -521,12 +529,6 @@ export function NavClient({ session, userName, userId, profileComplete = false }
                   registration.showNotification(title, { body });
                 }
               }
-
-              // Play synthesized notification sound chime
-              import("@/lib/sound").then(({ getSoundTypeForNotification, playNotificationSound }) => {
-                const soundType = getSoundTypeForNotification(title, payload.data);
-                playNotificationSound(soundType);
-              }).catch(() => {});
 
               triggerToast({
                 title,
@@ -1377,7 +1379,7 @@ export function NavClient({ session, userName, userId, profileComplete = false }
       />
 
       {/* Profile Completion Reminder Banner */}
-      {showProfileReminder && (
+      {showProfileReminder && !isChatRoom && (
         <>
           {/* Mobile floating sticky banner */}
           <div className="md:hidden fixed bottom-[calc(var(--bottom-nav-height)+8px)] left-4 right-4 z-[1005] bg-gradient-to-r from-amber-500 to-orange-600 text-white rounded-xl p-3 shadow-lg flex items-center justify-between animate-fadeInUp">
@@ -1575,7 +1577,7 @@ export function NavClient({ session, userName, userId, profileComplete = false }
         </div>
       )}
 
-      {session && <WelcomeBox profileComplete={profileComplete} />}
+      {session && !isChatRoom && <WelcomeBox profileComplete={profileComplete} />}
 
       {/* Real-time In-App Toasts List */}
       <div className="fixed bottom-20 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
