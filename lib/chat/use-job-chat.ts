@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { playNotificationSound } from "@/lib/sound";
+import type { ChatReferral } from "./referral-stage";
 import { lastIncoming, mergeMessages, restoreCached, type ChatMessage } from "./messages";
 
 /** Safety net when the live signal does not arrive. Runs only while the chat is on screen. */
@@ -10,7 +11,8 @@ const REFRESH_MS = 5000;
 
 export type ThreadInfo = {
   status: string;
-  isReferral: boolean;
+  /** Set when the chat belongs to a referral, which is every chat started from the Referrals screen. */
+  referral: ChatReferral | null;
   role: string;
   company: string;
   otherAlias: string;
@@ -146,6 +148,7 @@ export function useJobChat(threadId: string) {
           body: JSON.stringify({ messageId: newestIncomingId }),
         });
         if (!res.ok) throw new Error(String(res.status));
+        window.dispatchEvent(new Event("proxnet:chat-read"));
       } catch {
         lastReadSent.current = null; // the next tick tries again
       }

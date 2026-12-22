@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isUuid } from "@/lib/chat/ids";
 import { threadTopic } from "@/lib/chat/signal";
+import type { ChatReferral } from "@/lib/chat/referral-stage";
 
 /** One thread and its messages. Loading does not mark anything read: see ./read. */
 export async function GET(
@@ -23,7 +24,11 @@ export async function GET(
         .select("id, status, job_participants(user_id, alias, reveal_agreed, last_read_at), post:job_posts!post_id(role, company)")
         .eq("id", threadId)
         .maybeSingle(),
-      supabase.from("referral_requests").select("id").eq("thread_id", threadId).limit(1).maybeSingle(),
+      supabase.from("referral_requests")
+        .select("id, status, seeker_id, giver_id, company, role_title, referral_link")
+        .eq("thread_id", threadId)
+        .limit(1)
+        .maybeSingle(),
       supabase
         .from("job_messages")
         .select("id, sender_id, body, created_at")
@@ -40,10 +45,17 @@ export async function GET(
   if (messagesError) return NextResponse.json({ error: "Could not load this chat." }, { status: 500 });
 
   // Referral chats open with both names, so the older two-step reveal does not apply to them.
-  const isReferral = !!referral;
+  const chatReferral: ChatReferral | null = referral && {
+    id: referral.id,
+    status: referral.status,
+    viewer: referral.giver_id === user.id ? "giver" : "seeker",
+    company: referral.company,
+    roleTitle: referral.role_title ?? null,
+    link: referral.referral_link ?? null,
+  };
 
   let otherContact: string | null = null;
-  if (!isReferral && thread.status === "revealed" && other) {
+  if (!chatReferral && thread.status === "revealed" && other) {
     const { data: otherUser } = await supabase
       .from("users")
       .select("linkedin_profile_url, email")
@@ -58,7 +70,7 @@ export async function GET(
   return NextResponse.json(
     {
       status: thread.status,
-      isReferral,
+      referral: chatReferral,
       role: post?.role ?? "",
       company: post?.company ?? "",
       messages: (rows ?? []).map((m) => ({

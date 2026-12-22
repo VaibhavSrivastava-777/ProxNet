@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notify } from "@/lib/referrals";
 import { signalThread } from "@/lib/chat/signal";
+import { REFERRAL_MESSAGE_PREFIX } from "@/lib/chat/referral-stage";
 
 /** Giver posts the referral link (or code) in the chat. Starts the seeker's confirmation step. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -42,16 +43,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   const now = new Date().toISOString();
-  const { error: updErr } = await supabase
+  // Conditional: a withdrawal made in the meantime wins, and the link is never posted twice.
+  const { data: claimed, error: updErr } = await supabase
     .from("referral_requests")
     .update({ status: "referral_posted", referral_link: cleanLink, posted_at: now })
-    .eq("id", req.id);
+    .eq("id", req.id)
+    .eq("status", "accepted")
+    .select("id")
+    .maybeSingle();
   if (updErr) return NextResponse.json({ error: updErr.message }, { status: 500 });
+  if (!claimed) return NextResponse.json({ error: "This referral has already moved on." }, { status: 409 });
 
   await supabase.from("job_messages").insert({
     thread_id: req.thread_id,
     sender_id: user.id,
-    body: `Referral submitted: ${cleanLink}`,
+    body: REFERRAL_MESSAGE_PREFIX + cleanLink,
   });
   after(() => signalThread(req.thread_id));
 

@@ -4,13 +4,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendNotification } from "@/lib/notifications";
 import { isUuid } from "@/lib/chat/ids";
 import { signalThread } from "@/lib/chat/signal";
+import { CLOSED_STATUSES } from "@/lib/chat/referral-stage";
 
 export const maxDuration = 60;
 
 const MAX_BODY = 4000;
 /** How long an open chat gets to show the message before a push goes out. */
 const READ_GRACE_MS = 2500;
-const CLOSED = ["completed", "expired", "withdrawn"];
 
 export async function POST(request: Request) {
   const user = await getCurrentUser();
@@ -37,7 +37,7 @@ export async function POST(request: Request) {
   if (!me) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   // Referral conversations become read-only once the referral is completed or expired.
-  if (referral && CLOSED.includes(referral.status)) {
+  if (referral && CLOSED_STATUSES.includes(referral.status)) {
     return NextResponse.json({ error: "This referral conversation is closed." }, { status: 403 });
   }
 

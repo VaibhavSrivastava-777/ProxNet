@@ -4,6 +4,8 @@ import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useJobChat } from "@/lib/chat/use-job-chat";
 import { receiptFor } from "@/lib/chat/messages";
+import { closedText, REFERRAL_MESSAGE_PREFIX } from "@/lib/chat/referral-stage";
+import { ClosedNotice, MessageText, NextStep, ReferralLinkCard, StageSteps } from "./ReferralChatParts";
 import { CompanyLogo } from "@/components/qa/QuestionList";
 
 function formatAbsoluteTime(ts: string): string {
@@ -23,11 +25,14 @@ export function JobChatRoom({ threadId }: { threadId: string }) {
   const router = useRouter();
 
   const otherAlias = thread?.otherAlias ?? "";
-  const companyName = thread?.company ?? "";
-  const roleTitle = thread?.role ?? "";
+  const referral = thread?.referral ?? null;
+  const companyName = referral?.company ?? thread?.company ?? "";
+  const roleTitle = referral ? referral.roleTitle : thread?.role;
+  const subtitle = [roleTitle, companyName].filter(Boolean).join(" · ");
+  const closed = !!referral && closedText(referral.status) !== null;
   const otherContact = thread?.otherContact ?? null;
   // Referral chats open with both names, so the reveal step is only for the older anonymous job chats.
-  const canReveal = !!thread && !thread.isReferral;
+  const canReveal = !!thread && !referral;
 
   // Manage visual viewport for native mobile keyboard handling
   useEffect(() => {
@@ -150,7 +155,7 @@ export function JobChatRoom({ threadId }: { threadId: string }) {
     if (typeof window !== "undefined" && window.history.length > 1) {
       router.back();
     } else {
-      router.push("/jobs");
+      router.push("/chats");
     }
   };
 
@@ -194,10 +199,12 @@ export function JobChatRoom({ threadId }: { threadId: string }) {
             </span>
           </div>
           <p className="text-[11px] text-[var(--color-text-secondary)] truncate m-0 mt-0.5">
-            {roleTitle ? `Role: ${roleTitle}` : "Job Referral Conversation"}
+            {subtitle}
           </p>
         </div>
       </div>
+
+      {referral && <StageSteps status={referral.status} />}
 
       {/* Compact Reveal Identity Banner */}
       {canReveal && thread.status !== "revealed" && !thread.myRevealAgreed && (
@@ -320,7 +327,7 @@ export function JobChatRoom({ threadId }: { threadId: string }) {
                     className={`flex items-center gap-1.5 max-w-full ${isMe ? "justify-end" : "justify-start"}`}
                   >
                     <div
-                      className={`px-3 py-1.5 text-[15px] relative select-none shadow-[0_1px_0.5px_rgba(0,0,0,0.13)] max-w-full ${
+                      className={`px-3 py-1.5 text-[15px] relative shadow-[0_1px_0.5px_rgba(0,0,0,0.13)] max-w-full ${
                         isMe
                           ? "bg-[var(--whatsapp-bubble-sent)] text-[var(--whatsapp-text)]"
                           : "bg-[var(--whatsapp-bubble-received)] text-[var(--whatsapp-text)]"
@@ -331,7 +338,11 @@ export function JobChatRoom({ threadId }: { threadId: string }) {
                         paddingBottom: "8px",
                       }}
                     >
-                      <p className="whitespace-pre-wrap break-words m-0 leading-normal text-[14.5px]">{m.body}</p>
+                      {referral?.link && isMe === (referral.viewer === "giver") && m.body === REFERRAL_MESSAGE_PREFIX + referral.link ? (
+                        <ReferralLinkCard value={referral.link} />
+                      ) : (
+                        <MessageText body={m.body} />
+                      )}
                       
                       {/* Timestamp & checkmarks */}
                       <div className="absolute bottom-[3px] right-[7px] flex items-center gap-0.5 text-[9.5px] text-gray-500/80 dark:text-gray-400/60 select-none">
@@ -357,8 +368,11 @@ export function JobChatRoom({ threadId }: { threadId: string }) {
         <div ref={bottomRef} />
       </div>
 
+      {referral && !closed && <NextStep key={referral.status} referral={referral} onDone={refresh} />}
+      {closed && <ClosedNotice status={referral.status} />}
+
       {/* WhatsApp-Style Input bar */}
-      <form 
+      {!closed && <form 
         onSubmit={handleSend} 
         className="flex items-end gap-2 border-t border-[var(--color-border-light)] px-3 py-2 bg-[var(--whatsapp-bg)]/95 backdrop-blur-sm shrink-0 z-20"
         style={{ paddingBottom: "calc(8px + env(safe-area-inset-bottom, 0px))" }}
@@ -407,7 +421,7 @@ export function JobChatRoom({ threadId }: { threadId: string }) {
               <path d="M3.478 2.404a.75.75 0 0 0-.926.941l2.432 7.905H13.5a.75.75 0 0 1 0 1.5H4.984l-2.432 7.905a.75.75 0 0 0 .926.94 60.519 60.519 0 0 0 18.445-8.986.75.75 0 0 0 0-1.218A60.517 60.517 0 0 0 3.478 2.404Z" />
             </svg>
         </button>
-      </form>
+      </form>}
     </div>
   );
 }

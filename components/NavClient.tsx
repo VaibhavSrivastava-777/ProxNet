@@ -112,6 +112,7 @@ export function NavClient({ session, userName, userId, profileComplete = false }
 
   const navLinks = [
     { href: "/referrals", label: "Referrals", icon: BriefcaseIcon },
+    { href: "/chats", label: "Chats", icon: ChatsIcon },
     ...(SHOW_OTHER_FEATURES
       ? [
           { href: "/applied", label: "Applied", icon: ClipboardCheckIcon },
@@ -125,6 +126,32 @@ export function NavClient({ session, userName, userId, profileComplete = false }
       isProfile: true,
     },
   ];
+
+  // Unread referral chat messages, for the Chats badge.
+  const [unreadChats, setUnreadChats] = useState(0);
+  useEffect(() => {
+    if (!session) return;
+    let cancelled = false;
+    const load = () => {
+      if (document.visibilityState !== "visible") return;
+      fetch("/api/chats/unread", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => !cancelled && j && setUnreadChats(j.unread))
+        .catch(() => {});
+    };
+    load();
+    const timer = setInterval(load, 30000);
+    document.addEventListener("visibilitychange", load);
+    window.addEventListener("proxnet:chat-activity", load);
+    window.addEventListener("proxnet:chat-read", load);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", load);
+      window.removeEventListener("proxnet:chat-activity", load);
+      window.removeEventListener("proxnet:chat-read", load);
+    };
+  }, [session, pathname]);
 
   // Login Modal State
   const [showLoginModal, setShowLoginModal] = useState(false);
@@ -1073,7 +1100,8 @@ export function NavClient({ session, userName, userId, profileComplete = false }
                         ) : (
                           <l.icon className="h-4 w-4" />
                         )}
-                        {showBadge && (
+                        {l.href === "/chats" && <UnreadBadge count={unreadChats} />}
+                  {showBadge && (
                           <span
                             className="absolute -top-1 -right-1 w-2 h-2 rounded-full"
                             style={{ backgroundColor: "var(--color-error)" }}
@@ -1523,6 +1551,7 @@ export function NavClient({ session, userName, userId, profileComplete = false }
                   ) : (
                     <l.icon className="h-5 w-5" />
                   )}
+                  {l.href === "/chats" && <UnreadBadge count={unreadChats} />}
                   {showBadge && (
                     <span
                       className="absolute -top-1 -right-1 w-2 h-2 rounded-full"
@@ -1749,6 +1778,26 @@ function CarIcon(props: any) {
     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
       <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 18.75a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 0 1-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 0 0-3.213-9.193 2.056 2.056 0 0 0-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 0 0-10.026 0 1.106 1.106 0 0 0-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12" />
     </svg>
+  );
+}
+
+function ChatsIcon(props: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...props} fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M21 12a8 8 0 0 1-8 8H4l1.8-3.2A8 8 0 1 1 21 12Z" />
+    </svg>
+  );
+}
+
+function UnreadBadge({ count }: { count: number }) {
+  if (count === 0) return null;
+  return (
+    <span
+      aria-label={`${count} unread ${count === 1 ? "message" : "messages"}`}
+      className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--color-error)] px-1 text-[10px] font-bold leading-none text-white"
+    >
+      {count > 99 ? "99+" : count}
+    </span>
   );
 }
 
