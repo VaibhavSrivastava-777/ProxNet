@@ -7,6 +7,7 @@ import {
   FirecrawlCreditsExhaustedError,
   FirecrawlRateLimitedError,
 } from "../lib/scrape-strategies";
+import { buildRoleText, embedRoles } from "../lib/referrals-fit";
 import { isJobEligible, normalizeJobUrl, normalizeJobTitle } from "../lib/jobs/job-filters";
 import { getMemberCompanyKeys } from "../lib/jobs/scrape-scope";
 
@@ -317,6 +318,9 @@ async function main() {
           console.warn(`    ⚠️ AI processing notice for "${job.title}":`, aiErr.message);
         }
 
+        // Role vector behind the fit percentages. Without it the posting cannot be scored.
+        const [roleEmbedding] = await embedRoles([buildRoleText(job.title ?? "", job.description)]);
+
         const jobData: any = {
           company: pool.config.company_name,
           title: job.title,
@@ -326,6 +330,7 @@ async function main() {
           ats_source: job.source,
           posted_at: job.posted_at || new Date().toISOString(),
           embedding: embedding,
+          role_embedding: roleEmbedding ?? null,
           created_at: new Date().toISOString(),
         };
 
