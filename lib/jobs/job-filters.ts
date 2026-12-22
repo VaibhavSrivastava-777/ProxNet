@@ -196,6 +196,20 @@ export function isIndiaLocation(
  * Checks if a job posting is at most maxDays old (default: 30 days).
  * If posted_at is null or unparseable, returns true (defaults to fresh).
  */
+/** Postings older than this are never kept or shown. */
+export const JOB_MAX_AGE_DAYS = 30;
+
+/** ISO timestamp of the oldest posting date that is still shown. */
+export function jobCutoffIso(): string {
+  return new Date(Date.now() - JOB_MAX_AGE_DAYS * 24 * 60 * 60 * 1000).toISOString();
+}
+
+/** True only for a real, parseable posting date. Missing or invalid dates are not a date. */
+export function hasPostingDate(postedAt?: string | null): boolean {
+  if (!postedAt || !postedAt.trim()) return false;
+  return !isNaN(new Date(postedAt).getTime());
+}
+
 export function isJobFresh(postedAt?: string | null, maxDays: number = 30): boolean {
   if (!postedAt || !postedAt.trim()) {
     return true; // No date provided, assume current
@@ -440,8 +454,13 @@ export function isJobEligible(job: {
     return { eligible: false, reason: "URL is not a specific job posting requisition" };
   }
 
+  // A posting needs a stated posting date. Scrapers leave it empty when the source shows none.
+  if (!hasPostingDate(job.posted_at)) {
+    return { eligible: false, reason: "No posting date shown" };
+  }
+
   // 30-Day Freshness Filter
-  if (!isJobFresh(job.posted_at, 30)) {
+  if (!isJobFresh(job.posted_at, JOB_MAX_AGE_DAYS)) {
     return { eligible: false, reason: `Posted more than 30 days ago (${job.posted_at})` };
   }
 

@@ -1,3 +1,4 @@
+import { jobCutoffIso } from "@/lib/jobs/job-filters";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -59,6 +60,7 @@ export async function GET(request: Request) {
   const { data: scrapedJobs, error: scrapedError } = await supabase
     .from("scraped_jobs")
     .select("*")
+    .gte("posted_at", jobCutoffIso())
     .order("created_at", { ascending: false });
 
   if (scrapedError) return NextResponse.json({ error: scrapedError.message }, { status: 500 });

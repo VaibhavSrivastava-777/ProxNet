@@ -1,3 +1,4 @@
+import { jobCutoffIso } from "@/lib/jobs/job-filters";
 import { connection } from "next/server";
 import { buildProfileEmbeddingText } from "@/lib/profile-embedding-text";
 import { NextResponse } from "next/server";
@@ -177,6 +178,7 @@ Return ONLY a JSON object with:
       const { data: fallbackJobs } = await supabase
         .from("scraped_jobs")
         .select("id, title, company, location, url, description, posted_at, keywords")
+        .gte("posted_at", jobCutoffIso())
         .order("posted_at", { ascending: false })
         .limit(100);
       matchedJobsList = (fallbackJobs || []).map((j, i) => ({

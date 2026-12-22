@@ -80,8 +80,8 @@ ${truncatedMarkdown}
       title: j.title || "Unknown",
       location: j.location || "Remote",
       url: j.url || boardUrl,
-      // No visible date => stamped "now"; the scrape script ages these by first-seen date.
-      posted_at: parsePostedDate(j.posted) || new Date().toISOString(),
+      // No visible date => empty. Such postings are rejected.
+      posted_at: parsePostedDate(j.posted) || "",
       description: j.title || "",
       source: "firecrawl_markdown_llm"
     }));

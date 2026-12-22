@@ -1,3 +1,4 @@
+import { jobCutoffIso } from "@/lib/jobs/job-filters";
 import { connection } from "next/server";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
@@ -56,6 +57,7 @@ export async function GET() {
     const { data: scrapedJobs, error: jobsErr } = await supabase
       .from("scraped_jobs")
       .select("id, title, company, location, keywords, url, description, created_at, posted_at")
+      .gte("posted_at", jobCutoffIso())
       .order("created_at", { ascending: false })
       .limit(1000);
 
