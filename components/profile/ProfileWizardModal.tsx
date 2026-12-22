@@ -1,5 +1,6 @@
 "use client";
 
+import { trackOnboardingStep } from "@/lib/onboarding-track";
 import { androidPushPlatform } from "@/lib/android-push";
 import { useState, useEffect, useRef, useCallback } from "react";
 import type { User } from "@/lib/types";
@@ -342,6 +343,7 @@ export function ProfileWizardModal({
 
   // Handle skipping current step
   const handleSkipStep = () => {
+    if (currentStepId === "work_email") trackOnboardingStep("verify_skipped");
     setErrorMsg("");
     if (currentStepIndex < totalSteps - 1) {
       setCurrentStepIndex((prev) => prev + 1);
@@ -509,8 +511,7 @@ export function ProfileWizardModal({
               </div>
               <h4 className="text-lg font-bold text-[var(--color-text)] m-0">You&apos;re All Set!</h4>
               <p className="text-xs text-[var(--color-text-secondary)] max-w-sm m-0 leading-relaxed">
-                Your profile is now optimized for neighborhood networking. You are visible to verified professionals
-                near you for chai chats, job referrals, and carpools.
+                You can ask for referrals now. To refer people at your company, confirm where you work whenever you&apos;re ready.
               </p>
 
               <div className="w-full bg-[var(--color-surface-secondary)] border border-[var(--color-border-light)] rounded-xl p-3.5 text-left text-xs flex flex-col gap-2 mt-2">
@@ -547,7 +548,8 @@ export function ProfileWizardModal({
           ) : (
             /* Step Views */
             <div className="flex flex-col gap-4">
-              <div>
+              {/* The work-email step brings its own heading, which follows its stages. */}
+              <div className={currentStepId === "work_email" ? "hidden" : undefined}>
                 <div className="flex items-center justify-between gap-2">
                   <h4 className="text-sm font-bold text-[var(--color-text)] m-0">{stepConfig?.title}</h4>
                   {backgroundParsing && (

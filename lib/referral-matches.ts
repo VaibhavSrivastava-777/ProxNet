@@ -1,3 +1,4 @@
+import { publicName, type NameVisibilitySource } from "@/lib/name-visibility";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fitFor } from "@/lib/fit/score";
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
@@ -15,7 +16,7 @@ const JOB_POOL = 300;
 const EMBED_PER_REQUEST = 25;
 const ACTIVE_STATUSES = ["requested", "accepted", "referral_posted"];
 
-export type MatchPerson = { id: string; name: string; title: string | null; verified: boolean };
+export type MatchPerson = { id: string; /** Null when hidden. */ name: string | null; title: string | null; verified: boolean };
 
 export type Match = {
   jobId: string;
@@ -67,7 +68,7 @@ export async function getMatchesForSeeker(seekerId: string, opts: { offset?: num
       .limit(100),
     supabase
       .from("users")
-      .select("id, company, full_name, job_title, work_email_verified_at, employment_status")
+      .select("id, company, full_name, visibility, job_title, work_email_verified_at, employment_status")
       .not("company", "is", null)
       .gte("work_email_verified_at", new Date(Date.now() - WORK_EMAIL_REVERIFY_DAYS * 86400000).toISOString())
       .eq("is_active", true)
@@ -102,9 +103,9 @@ export async function getMatchesForSeeker(seekerId: string, opts: { offset?: num
   const insiderIdsByCompany = new Map<string, string[]>();
   const joiningByCompany = new Map<string, number>();
   const unverifiedByCompany = new Map<string, MatchPerson[]>();
-  const personOf = (u: { id: unknown; full_name?: unknown; job_title?: unknown }, verified: boolean): MatchPerson => ({
+  const personOf = (u: { id: unknown; job_title?: unknown } & NameVisibilitySource, verified: boolean): MatchPerson => ({
     id: u.id as string,
-    name: ((u.full_name as string | null) ?? "").trim() || "ProxNet member",
+    name: publicName(u),
     title: ((u.job_title as string | null) ?? "").trim() || null,
     verified,
   });

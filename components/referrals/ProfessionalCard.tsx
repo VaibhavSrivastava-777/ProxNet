@@ -6,7 +6,8 @@ import { Avatar, FooterChip, PillButton, Tick } from "@/components/referrals/ui"
 
 export type Pro = {
   id: string;
-  name: string;
+  /** Null when the person keeps their name hidden. */
+  name: string | null;
   title: string | null;
   company: string;
   photo: string | null;
@@ -15,6 +16,9 @@ export type Pro = {
   replyTime?: string | null;
   responseRate?: number | null;
 };
+/** The name when it is shown, otherwise the job title. */
+const labelOf = (p: Pro) => p.name ?? p.title ?? "Professional";
+
 type Details = { summary: string | null; tags: string[]; strengths: string[] };
 
 /** Loads summary, tags and resume-based strengths for these people (12 per request). `undefined` while loading. */
@@ -166,13 +170,13 @@ function ProfessionalCard({
   return (
     <article className="card flex flex-col gap-3 p-4">
       <div className="flex items-start gap-3">
-        <Avatar name={p.name} photo={p.photo} size={48} />
+        <Avatar name={labelOf(p)} photo={p.photo} size={48} />
         <div className="min-w-0 flex-1">
           <p className="m-0 flex items-center gap-1 text-base font-semibold">
-            <span className="break-words">{p.name}</span>
+            <span className="break-words">{labelOf(p)}</span>
             {p.verified && <Tick />}
           </p>
-          <p className="m-0 text-sm text-[var(--color-text-secondary)] break-words">{[p.title, p.company].filter(Boolean).join(" · ")}</p>
+          <p className="m-0 text-sm text-[var(--color-text-secondary)] break-words">{[p.name ? p.title : null, p.company].filter(Boolean).join(" · ")}</p>
           {p.tenure && <p className="m-0 text-xs text-[var(--color-text-tertiary)]">{p.tenure} in role</p>}
         </div>
       </div>
@@ -220,7 +224,7 @@ function ProfessionalCard({
 }
 
 /**
- * Named professionals with a summary, resume-based strengths, tags, and both actions
+ * Professionals (by name if they show it, otherwise by title) with a summary, resume-based strengths, tags, and both actions
  * (Request referral, Offer referral). Used by the company page and by search.
  */
 export function ProfessionalList({
@@ -340,7 +344,7 @@ export function ProfessionalList({
       {askFor && (
         <OfferSheet
           title="Request referral"
-          subtitle={`${askFor.name} · ${askFor.company}`}
+          subtitle={`${labelOf(askFor)} · ${askFor.company}`}
           roleInput={{ value: askRole, onChange: setAskRole, placeholder: "Role you want a referral for" }}
           note={askNote}
           onNoteChange={setAskNote}
@@ -354,7 +358,7 @@ export function ProfessionalList({
       {offerFor && (
         <OfferSheet
           title="Offer referral"
-          subtitle={`${offerFor.name} · ${offerFor.company}`}
+          subtitle={`${labelOf(offerFor)} · ${offerFor.company}`}
           roleInput={{ value: role, onChange: setRole, placeholder: "Role you are hiring for" }}
           note={note}
           onNoteChange={setNote}

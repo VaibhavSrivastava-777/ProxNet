@@ -1428,9 +1428,9 @@ export function NavClient({ session, userName, userId, profileComplete = false }
       {showProfileReminder && !isChatRoom && (
         <>
           {/* Mobile floating sticky banner */}
-          <div className="md:hidden fixed bottom-[calc(var(--bottom-nav-height)+8px)] left-4 right-4 z-[1005] bg-gradient-to-r from-amber-500 to-orange-600 text-white rounded-xl p-3 shadow-lg flex items-center justify-between animate-fadeInUp">
+          <div className="profile-reminder md:hidden fixed bottom-[calc(var(--bottom-nav-height)+8px)] left-4 right-4 z-[1005] bg-gradient-to-r from-amber-500 to-orange-600 text-white rounded-xl p-3 shadow-lg flex items-center justify-between animate-fadeInUp">
             <span className="font-semibold text-xs pr-2">
-              Complete your profile {missingStepCount > 0 ? `(${missingStepCount} quick step${missingStepCount > 1 ? "s" : ""})` : ""} to unlock proximity matching!
+              Complete your profile {missingStepCount > 0 ? `(${missingStepCount} quick step${missingStepCount > 1 ? "s" : ""})` : ""} to get better referral matches.
             </span>
             <div className="flex gap-3 items-center shrink-0">
               <button 
@@ -1454,9 +1454,9 @@ export function NavClient({ session, userName, userId, profileComplete = false }
           </div>
 
           {/* Desktop/Tablet top sticky banner */}
-          <div className="hidden md:flex bg-[var(--color-accent)] text-white px-4 py-3 text-sm items-center justify-between z-[1000] relative shadow-md">
+          <div className="profile-reminder hidden md:flex bg-[var(--color-accent)] text-white px-4 py-3 text-sm items-center justify-between z-[1000] relative shadow-md">
             <span className="font-medium">
-              Complete your profile {missingStepCount > 0 ? `(${missingStepCount} quick step${missingStepCount > 1 ? "s" : ""})` : ""} to unlock better proximity matches!
+              Complete your profile {missingStepCount > 0 ? `(${missingStepCount} quick step${missingStepCount > 1 ? "s" : ""})` : ""} to get better referral matches.
             </span>
             <div className="flex gap-4 items-center shrink-0">
               <button 

@@ -376,6 +376,45 @@ export function ProfileView({
             </form>
           </section>
 
+          {/* What other members see before a referral is accepted */}
+          <section className="card flex flex-col gap-3 p-5">
+            <div>
+              <h2 className="text-overline m-0">Privacy</h2>
+              <p className="text-caption m-0">
+                Members see your job title and company. Your name is shown only when a referral between you is accepted, unless you turn it on here.
+              </p>
+            </div>
+            {(
+              [
+                ["showName", "Show my name", "Easier for people who know you to find you"],
+                ["showPhoto", "Show my photo", "Shown next to your job title"],
+              ] as const
+            ).map(([key, label, hint]) => {
+              const on = user.visibility?.[key] === true;
+              return (
+                <div key={key} className="flex min-h-11 items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold">{label}</div>
+                    <div className="text-xs text-[var(--color-text-tertiary)]">{hint}</div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={on}
+                    aria-label={label}
+                    disabled={busy}
+                    onClick={() => save({ visibility: { ...user.visibility, [key]: !on } })}
+                    className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-60 ${
+                      on ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"
+                    }`}
+                  >
+                    <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? "left-[22px]" : "left-0.5"}`} />
+                  </button>
+                </div>
+              );
+            })}
+          </section>
+
           {/* Resume (PRD A1): upload once, replace or delete at any time */}
           <section className="card flex flex-col gap-3 p-5">
             <div>

@@ -1,3 +1,4 @@
+import { publicName, withoutHiddenName } from "@/lib/name-visibility";
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
@@ -36,11 +37,11 @@ export async function GET(request: Request) {
       const sig = signals.get(m.id);
       return {
         id: m.id,
-        name: m.full_name || "Professional",
+        name: publicName(m),
         title: m.job_title || null,
         photo: publicPhotoUrl(m),
         verified: isWorkEmailFresh(m.work_email_verified_at),
-        summary: (m.anonymous_summary ?? "").trim().slice(0, 400) || null,
+        summary: withoutHiddenName((m.anonymous_summary ?? "").trim(), m).slice(0, 400) || null,
         skills: cardSkills(m.tags),
         tenure: tenureLabel(m.current_role_started_on),
         replyTime: replyTimeLabel(sig?.medianResponseHours ?? null),

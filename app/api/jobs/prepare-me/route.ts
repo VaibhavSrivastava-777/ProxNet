@@ -1,3 +1,5 @@
+import { publicName } from "@/lib/name-visibility";
+import { publicPhotoUrl } from "@/lib/photo-visibility";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -115,7 +117,7 @@ export async function POST(request: Request) {
     const compClean = company.trim().toLowerCase();
     const { data: companyUsers } = await supabase
       .from("users")
-      .select("id, full_name, anonymous_name, job_title, company, profile_photo_url, home_lat, home_lng")
+      .select("id, full_name, visibility, anonymous_name, job_title, company, profile_photo_url, home_lat, home_lng")
       .eq("is_blocked", false)
       .neq("id", user.id)
       .ilike("company", `%${company.trim()}%`)
@@ -145,11 +147,11 @@ export async function POST(request: Request) {
         }
         proxnetInsiders.push({
           id: u.id,
-          name: u.full_name || u.anonymous_name || "Verified Professional",
+          name: publicName(u) || u.anonymous_name || "Verified Professional",
           jobTitle: u.job_title || "Colleague",
           company: u.company || company,
           distanceKm: distKm,
-          photoUrl: u.profile_photo_url || null,
+          photoUrl: publicPhotoUrl(u),
         });
       }
       proxnetInsiders.sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));

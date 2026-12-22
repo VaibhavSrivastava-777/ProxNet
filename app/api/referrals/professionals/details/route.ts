@@ -1,3 +1,4 @@
+import { withoutHiddenName } from "@/lib/name-visibility";
 import { connection, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -21,15 +22,15 @@ export async function POST(request: Request) {
 
   const supabase = createAdminClient();
   const [{ data: rows }, strengths] = await Promise.all([
-    supabase.from("users").select("id, anonymous_summary, tags").in("id", ids).eq("is_active", true).eq("is_blocked", false),
+    supabase.from("users").select("id, full_name, visibility, anonymous_summary, tags").in("id", ids).eq("is_active", true).eq("is_blocked", false),
     getProfileStrengths(ids),
   ]);
   const details: Record<string, { summary: string | null; tags: string[]; strengths: string[] }> = {};
   for (const r of rows ?? []) {
     details[r.id as string] = {
-      summary: ((r.anonymous_summary as string | null) ?? "").trim() || null,
+      summary: withoutHiddenName(((r.anonymous_summary as string | null) ?? "").trim(), r) || null,
       tags: cardSkills(r.tags),
-      strengths: strengths[r.id as string] ?? [],
+      strengths: (strengths[r.id as string] ?? []).map((s) => withoutHiddenName(s, r)),
     };
   }
   return NextResponse.json({ details }, { headers: { "Cache-Control": "no-store" } });

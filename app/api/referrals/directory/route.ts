@@ -1,3 +1,4 @@
+import { publicName } from "@/lib/name-visibility";
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
@@ -41,7 +42,7 @@ export async function GET() {
     .filter((m) => !excluded.has(m.id) && m.employment_status !== "between_jobs")
     .map((m) => ({
     id: m.id,
-    name: m.full_name || "Professional",
+    name: publicName(m),
     title: m.job_title || null,
     company: (m.company ?? "").trim(),
     companyKey: normalizeCompany(m.company),

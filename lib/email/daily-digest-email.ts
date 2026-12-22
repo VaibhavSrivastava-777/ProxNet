@@ -32,7 +32,7 @@ const pctText = (v: number | null) => (v === null ? "n/a" : `${v}%`);
  * has to act, how healthy the pipeline is, who can refer, and where members want referrals with no one to give them.
  */
 export function buildDailyDigestEmailHtml(report: DailyDigestReport): { subject: string; html: string } {
-  const { dateStr, funnel, open, stuck, health, supply, coverageGaps, members, scraperFailures } = report;
+  const { dateStr, funnel, open, stuck, health, supply, coverageGaps, verification, members, scraperFailures } = report;
   const subject = `ProxNet Daily Pulse: ${dateStr}${stuck.total > 0 ? ` · ${stuck.total} stuck` : ""}`;
   const sent = funnel.requestsSent + funnel.offersSent;
   const openTotal = open.requested + open.offered + open.accepted + open.referralPosted;
@@ -54,6 +54,15 @@ export function buildDailyDigestEmailHtml(report: DailyDigestReport): { subject:
       (g) => `<tr>
         <td style="padding:6px 0;border-bottom:1px solid #f1f5f9;font-size:13px;color:#0f172a;">${esc(g.company)}</td>
         <td align="right" style="padding:6px 0;border-bottom:1px solid #f1f5f9;font-size:13px;font-weight:700;color:#0A66C2;">${g.interested} waiting</td>
+      </tr>`
+    )
+    .join("");
+
+  const problemRows = (verification?.problems ?? [])
+    .map(
+      (p) => `<tr>
+        <td style="padding:6px 0;border-bottom:1px solid #f1f5f9;font-size:13px;color:#0f172a;">${esc(p.label)}</td>
+        <td align="right" style="padding:6px 0;border-bottom:1px solid #f1f5f9;font-size:13px;font-weight:700;color:#b45309;">${p.people} ${p.people === 1 ? "person" : "people"}</td>
       </tr>`
     )
     .join("");
@@ -132,6 +141,19 @@ export function buildDailyDigestEmailHtml(report: DailyDigestReport): { subject:
             ${stat("Companies", supply.companiesCovered, "with a giver")}
             ${stat("Open roles", supply.openRoles, "last 30 days")}
           </tr></table>
+
+          ${
+            verification
+              ? `${sectionTitle("Work email verification", "People at each step, last 7 days")}
+                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
+                   ${stat("Saw it", verification.saw, `${verification.skipped} skipped`)}
+                   ${stat("Typed", verification.startedTyping, "an address")}
+                   ${stat("Code sent", verification.codeSent, "by email")}
+                   ${stat("Confirmed", verification.confirmed, "verified")}
+                 </tr></table>
+                 ${problemRows ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:10px;">${problemRows}</table>` : ""}`
+              : ""
+          }
 
           ${sectionTitle("Demand without supply", "Companies members asked about that have no verified professional yet")}
           ${

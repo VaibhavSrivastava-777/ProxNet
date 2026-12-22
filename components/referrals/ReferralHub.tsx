@@ -25,7 +25,7 @@ const MAX_ROLE_TEXT = 4000;
 type Company = { key: string; name: string; count: number; verifiedCount: number; domain: string | null };
 type Giver = {
   id: string;
-  name: string;
+  name: string | null;
   title: string | null;
   photo: string | null;
   verified: boolean;

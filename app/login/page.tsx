@@ -147,7 +147,7 @@ export default function LoginPage() {
             textAlign: "center",
           }}
         >
-          🔒 Your identity remains anonymous to other users
+          🔒 Your name stays hidden until a referral is accepted, unless you choose to show it
         </p>
 
         {/* App Version Info */}

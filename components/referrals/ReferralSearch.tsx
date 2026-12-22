@@ -6,7 +6,7 @@ import { ProfessionalList } from "@/components/referrals/ProfessionalCard";
 export type SearchCompany = { key: string; name: string; count: number; verifiedCount: number; domain: string | null };
 type SearchPerson = {
   id: string;
-  name: string;
+  name: string | null;
   title: string | null;
   company: string;
   companyKey: string;

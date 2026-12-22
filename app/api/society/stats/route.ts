@@ -1,3 +1,4 @@
+import { publicName } from "@/lib/name-visibility";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
@@ -284,7 +285,7 @@ export async function GET(request: Request) {
     const digest = userObj.profile_digest || {};
     return {
       id: userObj.id,
-      full_name: userObj.full_name || "Neighbor",
+      full_name: publicName(userObj) || "Neighbor",
       company: vis.showCompany ? userObj.company : null,
       job_title: vis.showTitle ? userObj.job_title : null,
       profile_photo_url: vis.showPhoto ? userObj.profile_photo_url : null,

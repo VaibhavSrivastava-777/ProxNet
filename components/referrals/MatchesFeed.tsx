@@ -6,7 +6,7 @@ import { RequestSheet } from "@/components/referrals/RequestSheet";
 import { NotesBlock, useFitNotes } from "@/components/referrals/FitNotes";
 import { Avatar, CompanyTile, PillButton, Tick } from "@/components/referrals/ui";
 
-type Person = { id: string; name: string; title: string | null; verified: boolean };
+type Person = { id: string; name: string | null; title: string | null; verified: boolean };
 type Match = {
   jobId: string | null;
   title: string;
@@ -273,18 +273,18 @@ function JobCard({ m, interested, onAsk, onNotify }: { m: Match; interested: boo
           <div className="flex -space-x-2">
             {people.slice(0, 3).map((p) => (
               <span key={p.id} className="rounded-full ring-2 ring-[var(--color-surface)]">
-                <Avatar name={p.name} size={36} />
+                <Avatar name={p.name ?? p.title ?? "Professional"} size={36} />
               </span>
             ))}
           </div>
           <div className="min-w-0 flex-1">
             <p className="m-0 flex items-center gap-1 text-sm font-semibold">
-              <span className="truncate">{lead.name}</span>
+              <span className="truncate">{lead.name ?? lead.title ?? "Professional"}</span>
               <Tick />
               {m.insiderCount > 1 && <span className="shrink-0 font-normal text-[var(--color-text-secondary)]">+{m.insiderCount - 1}</span>}
             </p>
             <p className="m-0 truncate text-xs text-[var(--color-text-secondary)]">
-              {[lead.title, m.replyTime].filter(Boolean).join(" · ") || `Works at ${m.company}`}
+              {[lead.name ? lead.title : null, m.replyTime].filter(Boolean).join(" · ") || `Works at ${m.company}`}
             </p>
           </div>
         </div>

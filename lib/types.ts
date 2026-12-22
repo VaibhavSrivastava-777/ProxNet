@@ -7,6 +7,8 @@ export interface UserVisibility {
   showCompany: boolean;
   showTitle: boolean;
   showPhoto: boolean;
+  /** Real name shown to other members before a referral is accepted. Off unless turned on. */
+  showName?: boolean;
 }
 
 export interface User {
