@@ -171,13 +171,14 @@ export async function sendNotification(
           silent: false,
           data: { url, ...data },
         };
+        // One notification per chat: a newer message replaces the older one.
+        const chatTag = data?.threadId ? `chat-${data.threadId}` : null;
+        if (chatTag) webpushNotification.tag = chatTag;
 
         // Desktop/Android support rich actions and vibration; iOS WebKit throws TypeError on actions/vibrate
         if (!isIos) {
           webpushNotification.vibrate = [200, 100, 200];
-          webpushNotification.actions = [
-            { action: "reply", title: "Reply", type: "text", placeholder: "Type a reply..." } as any
-          ];
+          if (chatTag) webpushNotification.renotify = true;
         }
 
         await fcmMessaging.send({
@@ -200,6 +201,7 @@ export async function sendNotification(
             priority: "high",
             notification: {
               channelId: "proxnet_messages",
+              ...(chatTag ? { tag: chatTag } : {}),
               sound: "default",
               defaultSound: true,
               defaultVibrateTimings: true,

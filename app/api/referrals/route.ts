@@ -1,10 +1,14 @@
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { connection } from "next/server";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { OFFER_EXPIRY_DAYS, REFERRAL_CREDIT_COST, notify, OFFER_NOTE_MAX } from "@/lib/referrals";
 import { UNLABELLED_SEEKER_PENDING_CAP } from "@/lib/trust-ladder";
+import { buildReferralContext } from "@/lib/referral-context";
+import { normalizeRole } from "@/lib/referral-offers";
+import { isUuid } from "@/lib/chat/ids";
+import type { ReferralContext } from "@/lib/chat/referral-stage";
 import { lastManualReminder } from "@/lib/referral-next-actions";
 
 const REQUEST_COLUMNS =
@@ -35,7 +39,7 @@ export async function GET() {
     .eq("id", user.id)
     .or(`last_active_at.is.null,last_active_at.lt.${new Date(now.getTime() - 60 * 60 * 1000).toISOString()}`);
 
-  const [{ data: me }, { data: asSeeker }, { data: asGiver }] = await Promise.all([
+  const [{ data: me }, { data: asSeeker }, { data: asGiver }, { data: contexts }] = await Promise.all([
     supabase.from("users").select("wallet, work_email_verified_at").eq("id", user.id).single(),
     supabase
       .from("referral_requests")
@@ -49,7 +53,16 @@ export async function GET() {
       .eq("giver_id", user.id)
       .order("created_at", { ascending: false })
       .limit(100),
+    // On its own, so the list still loads if this column has not been added to the database yet.
+    supabase
+      .from("referral_requests")
+      .select("id, context")
+      .eq("giver_id", user.id)
+      .eq("status", "requested")
+      .order("created_at", { ascending: false })
+      .limit(100),
   ]);
+  const contextById = new Map((contexts ?? []).map((c) => [c.id, c.context]));
 
   const all = [...(asSeeker ?? []), ...(asGiver ?? [])];
   const personIds = Array.from(new Set(all.flatMap((r) => [r.seeker_id, r.giver_id])));
@@ -96,7 +109,7 @@ export async function GET() {
     verified: isWorkEmailFresh(me?.work_email_verified_at),
     creditCost: REFERRAL_CREDIT_COST,
     asSeeker: (asSeeker ?? []).map(withPeople),
-    asGiver: (asGiver ?? []).map(withPeople),
+    asGiver: (asGiver ?? []).map((r) => ({ ...withPeople(r), context: contextById.get(r.id) ?? null })),
   });
 }
 
@@ -108,7 +121,10 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}));
   const giverId = body.giverId;
   // Optional: the role the seeker is asking about, and a short message the giver sees (UX review section 5).
-  const roleTitle = typeof body.roleTitle === "string" ? body.roleTitle.trim().slice(0, 80) : "";
+  const fullRoleTitle = typeof body.roleTitle === "string" ? body.roleTitle.trim().slice(0, 300) : "";
+  const roleTitle = fullRoleTitle.slice(0, 80);
+  // The posting they tapped, if any. It gives the referrer the link and a fit score.
+  const jobId = typeof body.jobId === "string" && isUuid(body.jobId) ? body.jobId : null;
   const note = typeof body.note === "string" ? body.note.trim() : "";
   if (!giverId || typeof giverId !== "string") {
     return NextResponse.json({ error: "giverId is required" }, { status: 400 });
@@ -146,13 +162,14 @@ export async function POST(request: Request) {
 
   const { data: open } = await supabase
     .from("referral_requests")
-    .select("id")
+    .select("role_title")
     .eq("seeker_id", user.id)
     .eq("giver_id", giverId)
-    .in("status", ["requested", "accepted", "referral_posted"])
-    .limit(1);
-  if (open && open.length > 0) {
-    return NextResponse.json({ error: "You already have an open request with this professional" }, { status: 409 });
+    .in("status", ["requested", "accepted"])
+    .limit(100);
+  // Earlier referrals do not count against a new one. Only the same request, still unanswered or in progress, does.
+  if (open?.some((r) => normalizeRole(r.role_title) === normalizeRole(roleTitle))) {
+    return NextResponse.json({ error: "You already have an open request with this professional for this role" }, { status: 409 });
   }
 
   // Seekers with no resume and no vouch can hold a few pending requests at a time (UX review section 11).
@@ -175,21 +192,6 @@ export async function POST(request: Request) {
     }
   }
 
-  // One accepted referral per company (the database also enforces this on accept).
-  const { data: settled } = await supabase
-    .from("referral_requests")
-    .select("id")
-    .eq("seeker_id", user.id)
-    .ilike("company", giver.company.trim())
-    .in("status", ["accepted", "referral_posted", "completed"])
-    .limit(1);
-  if (settled && settled.length > 0) {
-    return NextResponse.json(
-      { error: `You already have a referral at ${giver.company.trim()}. Only one is allowed per company.` },
-      { status: 409 }
-    );
-  }
-
   const { data: created, error } = await supabase
     .from("referral_requests")
     .insert({
@@ -203,12 +205,25 @@ export async function POST(request: Request) {
     .single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  await notify(
-    giverId,
-    "Referral request",
-    `${me?.full_name || "A professional"} asked for a referral at ${giver.company.trim()}.`,
-    "/referrals"
-  );
+  // Scoring can take a few seconds, so the seeker does not wait for it.
+  after(async () => {
+    let context: ReferralContext | null = null;
+    try {
+      context = await buildReferralContext(supabase, { seekerId: user.id, company: giver.company.trim(), jobId, roleTitle: fullRoleTitle });
+      const { error: saveErr } = await supabase.from("referral_requests").update({ context }).eq("id", created.id);
+      if (saveErr) console.error("Could not save referral context:", saveErr.message);
+    } catch (err) {
+      console.error("Referral context failed:", err);
+    }
+    const role = context?.job?.title || roleTitle;
+    const fit = context?.job && context.fit !== null ? ` Their fit: ${context.fit}%.` : "";
+    await notify(
+      giverId,
+      "Referral request",
+      `${me?.full_name || "A professional"} asked for a referral${role ? ` for ${role}` : ""} at ${giver.company.trim()}.${fit}`,
+      "/referrals"
+    );
+  });
 
   return NextResponse.json({ request: created });
 }

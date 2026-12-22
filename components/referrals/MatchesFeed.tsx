@@ -232,6 +232,7 @@ export function MatchesFeed({ onSent, onOpenActivity, refreshKey = 0 }: { onSent
         <RequestSheet
           company={asking.company}
           roleTitle={asking.title}
+          jobId={asking.jobId}
           onCancel={() => setAsking(null)}
           onSent={(text) => {
             setAsking(null);

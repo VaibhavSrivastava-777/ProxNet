@@ -910,6 +910,29 @@ input[type="range"]::-moz-range-thumb {
   background-size: 80px 80px !important;
 }
 
+/* ---------- Referral chat ---------- */
+:root {
+  --chat-sent: #d9e8fb;
+  --chat-received: #ffffff;
+}
+
+[data-theme="dark"] {
+  --chat-sent: #1d3a57;
+  --chat-received: #262626;
+}
+
+/* On touch, a long press copies the message, so it must not start a text selection. */
+@media (pointer: coarse) {
+  .chat-bubble,
+  .chat-bubble * {
+    -webkit-user-select: none !important;
+    user-select: none !important;
+  }
+  .chat-bubble {
+    -webkit-touch-callout: none;
+  }
+}
+
 /* ---------- Mobile PWA Layout & Safe Areas ---------- */
 @media (max-width: 767px) {
   header.md\:hidden {

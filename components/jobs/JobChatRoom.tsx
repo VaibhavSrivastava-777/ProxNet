@@ -3,24 +3,29 @@
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useJobChat } from "@/lib/chat/use-job-chat";
-import { receiptFor } from "@/lib/chat/messages";
+import { useStickToBottom } from "@/lib/chat/use-stick-to-bottom";
+import { readDraft, saveDraft } from "@/lib/chat/draft";
+import { countNewSince, dayLabel, receiptFor, toRows, type ChatMessage } from "@/lib/chat/messages";
 import { closedText, REFERRAL_MESSAGE_PREFIX } from "@/lib/chat/referral-stage";
 import { ClosedNotice, MessageText, NextStep, ReferralLinkCard, StageSteps } from "./ReferralChatParts";
+import { ReferralContextCard } from "@/components/referrals/ReferralContextCard";
+import { RevealBanner } from "./RevealBanner";
+import { ChatSkeleton } from "./ChatSkeleton";
 import { CompanyLogo } from "@/components/qa/QuestionList";
+
+const LONG_PRESS_MS = 450;
 
 function formatAbsoluteTime(ts: string): string {
   return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
 export function JobChatRoom({ threadId }: { threadId: string }) {
-  const { thread, messages, loadError, send, retry, refresh } = useJobChat(threadId);
+  const { thread, messages, typing, notifyTyping, setNewestVisible, loadError, send, retry, refresh } = useJobChat(threadId);
+  const { scrollRef, contentRef, atBottom, leftAtId, onScroll, toBottom } = useStickToBottom(messages);
   const [input, setInput] = useState("");
-  const [revealing, setRevealing] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [viewportHeight, setViewportHeight] = useState("100dvh");
   const [viewportTop, setViewportTop] = useState("0px");
-  
-  const bottomRef = useRef<HTMLDivElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const router = useRouter();
 
@@ -30,9 +35,7 @@ export function JobChatRoom({ threadId }: { threadId: string }) {
   const roleTitle = referral ? referral.roleTitle : thread?.role;
   const subtitle = [roleTitle, companyName].filter(Boolean).join(" · ");
   const closed = !!referral && closedText(referral.status) !== null;
-  const otherContact = thread?.otherContact ?? null;
-  // Referral chats open with both names, so the reveal step is only for the older anonymous job chats.
-  const canReveal = !!thread && !referral;
+  const newBelow = countNewSince(messages, leftAtId);
 
   // Manage visual viewport for native mobile keyboard handling
   useEffect(() => {
@@ -97,160 +100,105 @@ export function JobChatRoom({ threadId }: { threadId: string }) {
     }
   }, [input]);
 
-  // Scroll when a message is added, not on every refresh or receipt change.
-  const lastMessageId = messages[messages.length - 1]?.id;
+  // A message counts as seen only when the newest one is in view, not while reading older ones.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [lastMessageId]);
+    setNewestVisible(atBottom);
+  }, [atBottom, setNewestVisible]);
+
+  // The draft is read after mount because the server render cannot see it.
+  useEffect(() => {
+    const timer = setTimeout(() => setInput((prev) => prev || readDraft(threadId)), 0);
+    return () => clearTimeout(timer);
+  }, [threadId]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 2500);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  function changeInput(text: string) {
+    setInput(text);
+    saveDraft(threadId, text);
+    if (text.trim()) notifyTyping();
+  }
 
   function handleSend(e?: React.FormEvent) {
     if (e) e.preventDefault();
     const text = input.trim();
     if (!text) return;
     setInput("");
+    saveDraft(threadId, "");
     send(text);
+    toBottom();
   }
 
-  const handlePasteClipboard = async () => {
+  async function handlePasteClipboard() {
     try {
-      if (typeof navigator !== "undefined" && navigator.clipboard?.readText) {
-        const clipText = await navigator.clipboard.readText();
-        if (clipText) {
-          setInput((prev) => (prev ? `${prev} ${clipText}` : clipText));
-          setTimeout(() => {
-            if (textareaRef.current) {
-              textareaRef.current.focus();
-              const len = textareaRef.current.value.length;
-              textareaRef.current.setSelectionRange(len, len);
-            }
-          }, 50);
-        }
-      } else {
-        alert("Clipboard reading is not supported or permitted in this browser.");
-      }
-    } catch (err: any) {
-      console.warn("[clipboard paste]", err);
-      alert("Unable to paste from clipboard. Please allow clipboard permissions in your browser or use Ctrl+V / Cmd+V.");
+      const clip = await navigator.clipboard.readText();
+      if (!clip) return setNotice("Nothing to paste");
+      changeInput((input ? `${input} ${clip}` : clip).slice(0, 4000));
+      textareaRef.current?.focus();
+    } catch {
+      setNotice("Paste isn't allowed here. Long-press the message box instead.");
     }
-  };
+  }
 
-  async function handleReveal() {
-    if (revealing) return;
-    setRevealing(true);
+  async function copyMessage(m: ChatMessage) {
+    const text = m.body.startsWith(REFERRAL_MESSAGE_PREFIX) ? m.body.slice(REFERRAL_MESSAGE_PREFIX.length) : m.body;
     try {
-      const res = await fetch("/api/jobs/reveal", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ threadId }),
-      });
-      if (res.ok) {
-        await refresh();
-      }
-    } finally {
-      setRevealing(false);
+      await navigator.clipboard.writeText(text);
+      setNotice("Copied");
+    } catch {
+      setNotice("Couldn't copy the message");
     }
   }
 
   const handleBack = () => {
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      router.back();
-    } else {
-      router.push("/chats");
-    }
+    if (window.history.length > 1) router.back();
+    else router.push("/chats");
   };
 
   return (
-    <div 
+    <div
       className="fixed left-1/2 -translate-x-1/2 w-full max-w-4xl bg-[var(--color-surface)] md:border-x border-[var(--color-border-light)] shadow-md flex flex-col overflow-hidden"
       style={{ height: viewportHeight, top: viewportTop }}
     >
-      {/* Native App Header Bar */}
-      <div 
-        className="flex items-center gap-3 border-b border-[var(--color-border-light)] bg-[var(--color-surface)] px-4 py-3 shrink-0 z-20"
-        style={{ paddingTop: "calc(12px + env(safe-area-inset-top))" }}
+      <div
+        className="flex items-center gap-2 border-b border-[var(--color-border-light)] bg-[var(--color-surface)] pl-2 pr-4 py-2.5 shrink-0 z-20"
+        style={{ paddingTop: "calc(10px + env(safe-area-inset-top))" }}
       >
         <button
+          type="button"
           onClick={handleBack}
-          className="btn-icon text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] rounded-full p-1 cursor-pointer"
-          style={{ width: "32px", height: "32px", display: "flex", alignItems: "center", justifyContent: "center" }}
+          className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-none bg-transparent text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] active:bg-[var(--color-surface-active)]"
           aria-label="Back"
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <line x1="19" y1="12" x2="5" y2="12" />
             <polyline points="12 19 5 12 12 5" />
           </svg>
         </button>
 
-        {companyName ? (
-          <CompanyLogo company={companyName} size={40} />
+        {thread ? (
+          <>
+            <CompanyLogo company={companyName || null} size={40} />
+            <div className="min-w-0 flex-1 pl-1">
+              <h1 className="m-0 truncate text-base font-semibold leading-tight text-[var(--color-text)]">
+                {otherAlias || "Referral partner"}
+              </h1>
+              <p aria-live="polite" className={`m-0 mt-0.5 truncate text-xs ${typing ? "font-semibold text-[var(--color-primary)]" : "text-[var(--color-text-secondary)]"}`}>
+                {typing ? "typing…" : subtitle}
+              </p>
+            </div>
+          </>
         ) : (
-          <div className="w-10 h-10 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-sm shrink-0 border border-primary/20">
-            {otherAlias ? otherAlias.charAt(0).toUpperCase() : "🤝"}
-          </div>
+          <div className="flex-1" />
         )}
-
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <h3 className="text-sm font-bold truncate text-[var(--color-text)] m-0 leading-tight">
-              {otherAlias || "Referral Partner"}
-            </h3>
-            <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 shrink-0">
-              Referral
-            </span>
-          </div>
-          <p className="text-[11px] text-[var(--color-text-secondary)] truncate m-0 mt-0.5">
-            {subtitle}
-          </p>
-        </div>
       </div>
 
       {referral && <StageSteps status={referral.status} />}
-
-      {/* Compact Reveal Identity Banner */}
-      {canReveal && thread.status !== "revealed" && !thread.myRevealAgreed && (
-        <div className="mx-3 mt-2 p-2.5 rounded-xl bg-purple-500/10 border border-purple-500/25 flex items-center justify-between gap-3 shrink-0 animate-fadeIn">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-base shrink-0">🤝</span>
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-purple-900 dark:text-purple-200 m-0 truncate">Ready to reveal identities?</p>
-              <p className="text-[11px] text-purple-700 dark:text-purple-300 m-0 truncate">Share LinkedIn / contact details when both agree</p>
-            </div>
-          </div>
-          <button 
-            onClick={handleReveal} 
-            disabled={revealing} 
-            className="btn btn-xs btn-primary px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 cursor-pointer shadow-xs"
-          >
-            {revealing ? "Sharing..." : "Reveal Identity"}
-          </button>
-        </div>
-      )}
-
-      {canReveal && thread.status === "reveal_pending" && thread.myRevealAgreed && (
-        <div className="mx-3 mt-2 p-2.5 rounded-xl bg-[var(--color-surface-secondary)] border border-[var(--color-border-light)] flex items-center gap-2 text-xs text-[var(--color-text-secondary)] shrink-0 animate-fadeIn">
-          <span className="spinner-sm text-primary shrink-0" />
-          <span>You agreed to reveal. Waiting for the other party to accept...</span>
-        </div>
-      )}
-
-      {canReveal && thread.status === "revealed" && (
-        <div className="mx-3 mt-2 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between gap-2 text-xs shrink-0 animate-fadeIn">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-emerald-600 dark:text-emerald-400 font-bold shrink-0">✅ Identities Revealed:</span>
-            {otherContact && (
-              <span className="truncate text-emerald-800 dark:text-emerald-200 font-medium">
-                {otherContact.includes("linkedin.com") ? (
-                  <a href={otherContact} target="_blank" rel="noopener noreferrer" className="underline font-semibold text-primary">
-                    View LinkedIn Profile ↗
-                  </a>
-                ) : (
-                  otherContact
-                )}
-              </span>
-            )}
-          </div>
-        </div>
-      )}
+      {thread && !referral && <RevealBanner threadId={threadId} thread={thread} onDone={refresh} />}
 
       {loadError && (
         <p role="status" className="m-0 shrink-0 bg-[var(--color-surface-secondary)] px-4 py-2 text-center text-xs text-[var(--color-text-secondary)]">
@@ -258,177 +206,208 @@ export function JobChatRoom({ threadId }: { threadId: string }) {
         </p>
       )}
 
-      {/* Message Area */}
-      <div 
-        ref={scrollRef}
-        className="flex-1 overflow-y-auto p-4 flex flex-col whatsapp-chat-bg gap-2"
-      >
-        {!thread && messages.length === 0 ? (
-          <div className="flex-1 flex flex-col justify-end gap-3 p-4 animate-pulse">
-            <div className="flex items-start gap-2 max-w-[70%]">
-              <div className="w-8 h-8 rounded-full bg-[var(--color-border-light)] shrink-0" />
-              <div className="p-3 rounded-2xl rounded-bl-xs bg-[var(--color-surface-secondary)] border border-[var(--color-border-light)] space-y-2 w-48">
-                <div className="h-3 bg-[var(--color-border-light)] rounded w-full" />
-                <div className="h-3 bg-[var(--color-border-light)] rounded w-3/4" />
+      <div className="relative flex min-h-0 flex-1 flex-col bg-[var(--color-bg)]">
+        <div ref={scrollRef} onScroll={onScroll} data-testid="messages" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div ref={contentRef} className="flex flex-col px-3 py-3">
+            {referral?.context && (
+              <div className="mx-auto mb-3 w-full max-w-md">
+                <ReferralContextCard context={referral.context} company={companyName} />
               </div>
-            </div>
-            <div className="flex items-end justify-end gap-2 max-w-[70%] ml-auto">
-              <div className="p-3 rounded-2xl rounded-br-xs bg-[var(--color-primary)]/15 border border-[var(--color-primary)]/20 space-y-2 w-56">
-                <div className="h-3 bg-[var(--color-primary)]/30 rounded w-full" />
-                <div className="h-3 bg-[var(--color-primary)]/30 rounded w-2/3 ml-auto" />
+            )}
+            {!thread && messages.length === 0 && <ChatSkeleton />}
+            {thread && messages.length === 0 && (
+              <p className="m-0 py-12 text-center text-sm text-[var(--color-text-secondary)]">No messages yet. Say hello.</p>
+            )}
+
+            {toRows(messages).map(({ message: m, newDay, startsGroup }) => (
+              <div key={m.id} className={startsGroup ? "mt-3 first:mt-0" : "mt-0.5"}>
+                {newDay && (
+                  <p className="mx-auto mb-3 mt-1 w-fit rounded-full bg-[var(--color-surface)] px-3 py-1 text-xs font-medium text-[var(--color-text-secondary)]">
+                    {dayLabel(m.created_at)}
+                  </p>
+                )}
+                {m.isSystem ? (
+                  <p className="mx-auto my-1 max-w-[85%] text-center text-xs text-[var(--color-text-secondary)]">{m.body}</p>
+                ) : (
+                  <Bubble
+                    message={m}
+                    startsGroup={startsGroup}
+                    receipt={receiptFor(m, thread?.otherLastReadAt ?? null)}
+                    link={
+                      referral?.link && m.isOwn === (referral.viewer === "giver") && m.body === REFERRAL_MESSAGE_PREFIX + referral.link
+                        ? referral.link
+                        : null
+                    }
+                    onCopy={copyMessage}
+                    onRetry={retry}
+                  />
+                )}
               </div>
-            </div>
+            ))}
           </div>
-        ) : messages.length === 0 ? (
-          <div className="flex-1 flex flex-col items-center justify-center gap-2 text-center p-8">
-            <span className="text-3xl">🤝</span>
-            <p className="text-sm font-semibold text-[var(--color-text)] m-0">No messages yet</p>
-            <p className="text-xs text-[var(--color-text-secondary)] m-0">Send a warm pitch to get this referral conversation going!</p>
-          </div>
-        ) : (
-          messages.map((m, idx) => {
-            const isMe = m.isOwn;
+        </div>
 
-            if (m.isSystem) {
-              return (
-                <div key={m.id || idx} className="w-full flex justify-center my-2">
-                  <div className="bg-[var(--color-surface-secondary)] px-3 py-1 rounded-full border border-[var(--color-border-light)] text-center shadow-2xs">
-                    <p className="text-[10px] text-[var(--color-text-tertiary)] font-medium m-0">{m.body}</p>
-                  </div>
-                </div>
-              );
-            }
-
-            const prevMsg = idx > 0 ? messages[idx - 1] : null;
-            const prevIsMe = prevMsg ? prevMsg.isOwn : null;
-            const isFirstFromSender = !prevMsg || prevIsMe !== isMe;
-
-            const borderRadius = isMe ? "8px 8px 0px 8px" : "8px 8px 8px 0px";
-            const receipt = receiptFor(m, thread?.otherLastReadAt ?? null);
-
-            return (
-              <div
-                key={m.id || idx}
-                className={`w-full flex ${isMe ? "justify-end" : "justify-start"} ${
-                  isFirstFromSender ? "mt-2.5" : "mt-0.5"
-                }`}
-              >
-                <div
-                  className={`flex flex-col max-w-[85%] sm:max-w-[75%] ${
-                    isMe ? "items-end" : "items-start"
-                  }`}
-                >
-                  {!isMe && isFirstFromSender && otherAlias && (
-                    <span className="text-[11px] font-semibold text-[var(--color-primary)] ml-2 mb-0.5">
-                      {otherAlias}
-                    </span>
-                  )}
-                  <div
-                    className={`flex items-center gap-1.5 max-w-full ${isMe ? "justify-end" : "justify-start"}`}
-                  >
-                    <div
-                      className={`px-3 py-1.5 text-[15px] relative shadow-[0_1px_0.5px_rgba(0,0,0,0.13)] max-w-full ${
-                        isMe
-                          ? "bg-[var(--whatsapp-bubble-sent)] text-[var(--whatsapp-text)]"
-                          : "bg-[var(--whatsapp-bubble-received)] text-[var(--whatsapp-text)]"
-                      }`}
-                      style={{
-                        borderRadius,
-                        paddingRight: isMe ? "60px" : "48px",
-                        paddingBottom: "8px",
-                      }}
-                    >
-                      {referral?.link && isMe === (referral.viewer === "giver") && m.body === REFERRAL_MESSAGE_PREFIX + referral.link ? (
-                        <ReferralLinkCard value={referral.link} />
-                      ) : (
-                        <MessageText body={m.body} />
-                      )}
-                      
-                      {/* Timestamp & checkmarks */}
-                      <div className="absolute bottom-[3px] right-[7px] flex items-center gap-0.5 text-[9.5px] text-gray-500/80 dark:text-gray-400/60 select-none">
-                        <span>{m.created_at ? formatAbsoluteTime(m.created_at) : ""}</span>
-                        {isMe && receipt !== "failed" && <ReceiptIcon receipt={receipt} />}
-                      </div>
-                    </div>
-                  </div>
-                  {receipt === "failed" && (
-                    <button
-                      type="button"
-                      onClick={() => retry(m)}
-                      className="mt-1 min-h-8 cursor-pointer border-none bg-transparent px-1 text-xs font-semibold text-[var(--color-error)]"
-                    >
-                      Not sent. {m.error ?? "Check your connection."} Tap to retry.
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })
+        {!atBottom && (
+          <button
+            type="button"
+            onClick={toBottom}
+            aria-label={newBelow ? undefined : "Go to the newest message"}
+            className={`absolute bottom-3 z-10 flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[var(--color-border-light)] text-sm font-semibold shadow-md ${
+              newBelow
+                ? "left-1/2 -translate-x-1/2 bg-[var(--color-primary)] px-4 text-[var(--color-text-inverse)]"
+                : "right-3 w-11 bg-[var(--color-surface)] text-[var(--color-text-secondary)]"
+            }`}
+          >
+            {newBelow > 0 && (newBelow === 1 ? "1 new message" : `${newBelow} new messages`)}
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 5v14M6 13l6 6 6-6" />
+            </svg>
+          </button>
         )}
-        <div ref={bottomRef} />
+
+        <div role="status" className="pointer-events-none absolute inset-x-4 bottom-4 z-20 flex justify-center">
+          {notice && (
+            <span className="rounded-full bg-[var(--color-text)] px-4 py-2 text-center text-sm text-[var(--color-text-inverse)] shadow-md">{notice}</span>
+          )}
+        </div>
       </div>
 
       {referral && !closed && <NextStep key={referral.status} referral={referral} onDone={refresh} />}
       {closed && <ClosedNotice status={referral.status} />}
 
-      {/* WhatsApp-Style Input bar */}
-      {!closed && <form 
-        onSubmit={handleSend} 
-        className="flex items-end gap-2 border-t border-[var(--color-border-light)] px-3 py-2 bg-[var(--whatsapp-bg)]/95 backdrop-blur-sm shrink-0 z-20"
-        style={{ paddingBottom: "calc(8px + env(safe-area-inset-bottom, 0px))" }}
-      >
-        {/* Paste from Clipboard Button */}
-        <button
-          type="button"
-          onClick={handlePasteClipboard}
-          title="Paste from clipboard"
-          aria-label="Paste from clipboard"
-          className="shrink-0 w-10 h-10 mb-0 flex items-center justify-center rounded-full bg-[var(--color-surface)] border border-[var(--color-border-light)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text-secondary)] hover:text-primary transition-all active:scale-95 cursor-pointer shadow-2xs"
+      {!closed && (
+        <form
+          onSubmit={handleSend}
+          className="flex shrink-0 items-end gap-2 border-t border-[var(--color-border-light)] bg-[var(--color-surface)] px-2 py-2"
+          style={{ paddingBottom: "calc(8px + env(safe-area-inset-bottom, 0px))" }}
         >
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" className="w-5 h-5">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15.666 3.888A2.25 2.25 0 0 0 13.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 0 1-.75.75H9a.75.75 0 0 1-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 0 1-2.25 2.25H6.75A2.25 2.25 0 0 1 4.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 0 1 1.927-.184" />
-          </svg>
-        </button>
+          <button
+            type="button"
+            onClick={handlePasteClipboard}
+            aria-label="Paste from clipboard"
+            title="Paste from clipboard"
+            className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-none bg-transparent text-[var(--color-text-secondary)] active:bg-[var(--color-surface-active)]"
+          >
+            <svg width="22" height="22" fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15.666 3.888A2.25 2.25 0 0 0 13.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 0 1-.75.75H9a.75.75 0 0 1-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 0 1-2.25 2.25H6.75A2.25 2.25 0 0 1 4.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 0 1 1.927-.184" />
+            </svg>
+          </button>
 
-        <div className="flex-1 relative flex items-center">
           <textarea
             ref={textareaRef}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => changeInput(e.target.value)}
             placeholder="Type a message..."
+            aria-label="Message"
             maxLength={4000}
-            className="chat-textarea w-full h-10 min-h-[40px] max-h-[120px] rounded-[20px] py-[9px] px-4 resize-none text-sm leading-[22px] bg-[var(--color-surface)] border border-[var(--color-border-light)] shadow-[0_1px_1px_rgba(0,0,0,0.06)] focus:border-[var(--color-primary)] focus:ring-0 focus:outline-none text-[var(--color-text)] transition-colors box-border block"
+            enterKeyHint="send"
             rows={1}
+            className="chat-textarea my-0.5 box-border block h-10 max-h-[120px] min-h-[40px] w-full min-w-0 flex-1 resize-none rounded-[20px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-4 py-2 text-base leading-[22px] text-[var(--color-text)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-0"
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 handleSend();
               }
             }}
           />
-        </div>
-        <button
-          type="submit"
-          disabled={!input.trim()}
-          aria-label="Send message"
-          className="shrink-0 w-10 h-10 mb-0 flex items-center justify-center rounded-full transition-all active:scale-95 disabled:opacity-50 cursor-pointer shadow-xs"
-          style={{
-            backgroundColor: input.trim() ? "#00a884" : "var(--color-border)",
-            color: input.trim() ? "white" : "var(--color-text-tertiary)",
-          }}
-        >
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5 ml-0.5">
+
+          <button
+            type="submit"
+            disabled={!input.trim()}
+            // Keeps the keyboard open while sending several messages.
+            onPointerDown={(e) => e.preventDefault()}
+            aria-label="Send message"
+            className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-none bg-[var(--color-primary)] text-[var(--color-text-inverse)] transition-transform active:scale-95 disabled:cursor-default disabled:bg-[var(--color-border-light)] disabled:text-[var(--color-text-tertiary)]"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" className="ml-0.5" aria-hidden="true">
               <path d="M3.478 2.404a.75.75 0 0 0-.926.941l2.432 7.905H13.5a.75.75 0 0 1 0 1.5H4.984l-2.432 7.905a.75.75 0 0 0 .926.94 60.519 60.519 0 0 0 18.445-8.986.75.75 0 0 0 0-1.218A60.517 60.517 0 0 0 3.478 2.404Z" />
             </svg>
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** One message. On touch, a long press copies it; with a mouse, the text can be selected. */
+function Bubble({
+  message: m,
+  startsGroup,
+  receipt,
+  link,
+  onCopy,
+  onRetry,
+}: {
+  message: ChatMessage;
+  startsGroup: boolean;
+  receipt: ReturnType<typeof receiptFor>;
+  link: string | null;
+  onCopy: (m: ChatMessage) => void;
+  onRetry: (m: ChatMessage) => void;
+}) {
+  const [held, setHeld] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const start = useRef<{ x: number; y: number } | null>(null);
+
+  const cancel = () => {
+    clearTimeout(timer.current);
+    start.current = null;
+    setHeld(false);
+  };
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const corner = m.isOwn ? "rounded-br-md" : "rounded-bl-md";
+  return (
+    <div className={`flex flex-col ${m.isOwn ? "items-end" : "items-start"}`}>
+      <div
+        onTouchStart={(e) => {
+          if ((e.target as HTMLElement).closest("a, button")) return;
+          start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+          timer.current = setTimeout(() => {
+            setHeld(true);
+            navigator.vibrate?.(10);
+          }, LONG_PRESS_MS);
+        }}
+        onTouchMove={(e) => {
+          const from = start.current;
+          if (from && Math.hypot(e.touches[0].clientX - from.x, e.touches[0].clientY - from.y) > 10) cancel();
+        }}
+        onTouchCancel={cancel}
+        // Copied on release, because iPhones allow it only as the touch ends.
+        onTouchEnd={(e) => {
+          if (held) {
+            e.preventDefault();
+            onCopy(m);
+          }
+          cancel();
+        }}
+        onContextMenu={(e) => start.current && e.preventDefault()}
+        className={`chat-bubble max-w-[82%] rounded-2xl px-3 py-2 text-[var(--color-text)] transition-[filter] sm:max-w-[70%] ${corner} ${
+          startsGroup ? "" : m.isOwn ? "rounded-tr-md" : "rounded-tl-md"
+        } ${m.isOwn ? "bg-[var(--chat-sent)]" : "bg-[var(--chat-received)]"} ${held ? "brightness-90" : ""}`}
+      >
+        {link ? <ReferralLinkCard value={link} /> : <MessageText body={m.body} />}
+        <div className="mt-0.5 flex items-center justify-end gap-0.5 text-[11px] leading-none text-[var(--color-text-secondary)]">
+          <span>{formatAbsoluteTime(m.created_at)}</span>
+          {m.isOwn && receipt !== "failed" && <ReceiptIcon receipt={receipt} />}
+        </div>
+      </div>
+      {receipt === "failed" && (
+        <button
+          type="button"
+          onClick={() => onRetry(m)}
+          className="min-h-11 cursor-pointer border-none bg-transparent px-1 text-right text-xs font-semibold text-[var(--color-error)]"
+        >
+          Not sent. {m.error ?? "Check your connection."} Tap to retry.
         </button>
-      </form>}
+      )}
     </div>
   );
 }
 
 const RECEIPT_LABEL = { sending: "Sending", sent: "Sent", seen: "Seen" } as const;
 
-/** Clock while sending, one tick once saved, two blue ticks once the other person has seen it. */
+/** Clock while sending, one tick once saved, two coloured ticks once the other person has seen it. */
 function ReceiptIcon({ receipt }: { receipt: "sending" | "sent" | "seen" }) {
   const tick = "m4.5 12.75 6 6 9-13.5";
   return (
@@ -438,7 +417,7 @@ function ReceiptIcon({ receipt }: { receipt: "sending" | "sent" | "seen" }) {
         height="12"
         viewBox={receipt === "sending" ? "0 0 24 24" : "0 0 30 24"}
         fill="none"
-        stroke={receipt === "seen" ? "#53bdeb" : "currentColor"}
+        stroke={receipt === "seen" ? "var(--color-primary)" : "currentColor"}
         strokeWidth={3}
         strokeLinecap="round"
         strokeLinejoin="round"

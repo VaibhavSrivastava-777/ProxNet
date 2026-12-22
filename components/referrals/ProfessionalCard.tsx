@@ -111,7 +111,7 @@ function RoleFits({
 }: {
   heading: string;
   roles: Opportunity[] | undefined;
-  onPick?: (title: string) => void;
+  onPick?: (role: Opportunity) => void;
 }) {
   if (!roles || roles.length === 0) return null;
   return (
@@ -122,7 +122,7 @@ function RoleFits({
           <li key={o.id}>
             <button
               type="button"
-              onClick={() => onPick?.(o.title)}
+              onClick={() => onPick?.(o)}
               className="flex min-h-[40px] w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] bg-transparent px-3 py-2 text-left"
             >
               <span className="min-w-0">
@@ -154,9 +154,9 @@ function ProfessionalCard({
   p: Pro;
   details: Details | undefined;
   opportunities?: Opportunity[] | undefined;
-  onPickRole?: (title: string) => void;
+  onPickRole?: (role: Opportunity) => void;
   askOpportunities?: Opportunity[] | undefined;
-  onPickAskRole?: (title: string) => void;
+  onPickAskRole?: (role: Opportunity) => void;
   requestLabel: string;
   requestDisabled: boolean;
   onRequest: () => void;
@@ -239,7 +239,7 @@ export function ProfessionalList({
   canRequest: boolean;
   canOffer: boolean;
   busyId: string | null;
-  onRequest: (id: string, extra?: { roleTitle?: string; note?: string }) => Promise<unknown>;
+  onRequest: (id: string, extra?: { roleTitle?: string; note?: string; jobId?: string }) => Promise<unknown>;
   onNotice: (text: string) => void;
 }) {
   const details = useDetails(people.map((p) => p.id));
@@ -247,6 +247,7 @@ export function ProfessionalList({
   const askOpportunities = useOpportunities(people.map((p) => p.id), canRequest, "ask");
   const [askFor, setAskFor] = useState<Pro | null>(null);
   const [askRole, setAskRole] = useState("");
+  const [askJob, setAskJob] = useState<Opportunity | null>(null);
   const [askNote, setAskNote] = useState("");
   const [askSending, setAskSending] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
@@ -282,7 +283,10 @@ export function ProfessionalList({
     setAskSending(true);
     setAskError(null);
     try {
-      const result = await onRequest(askFor.id, { roleTitle: askRole.trim(), note: askNote.trim() });
+      const roleTitle = askRole.trim();
+      // If they typed a different role, the tapped posting no longer applies.
+      const jobId = askJob?.title.trim() === roleTitle ? askJob.id : undefined;
+      const result = await onRequest(askFor.id, { roleTitle, note: askNote.trim(), jobId });
       // The hub returns null on failure and shows the reason; keep the sheet so nothing typed is lost.
       if (result === null) setAskError("Could not send the request. Please try again.");
       else setAskFor(null);
@@ -307,17 +311,18 @@ export function ProfessionalList({
                 }
                 onRequest={() => onRequest(p.id)}
                 askOpportunities={p.verified && canRequest && !cannotAfford ? askOpportunities[p.id] : undefined}
-                onPickAskRole={(title) => {
+                onPickAskRole={(job) => {
                   setAskFor(p);
-                  setAskRole(title);
+                  setAskJob(job);
+                  setAskRole(job.title);
                   setAskNote("");
                   setAskError(null);
                 }}
                 offerDisabled={!canOffer}
                 opportunities={canOffer ? opportunities[p.id] : undefined}
-                onPickRole={(title) => {
+                onPickRole={(job) => {
                   setOfferFor(p);
-                  setRole(title);
+                  setRole(job.title);
                   setNote("");
                   setError(null);
                 }}

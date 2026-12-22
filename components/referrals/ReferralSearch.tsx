@@ -23,7 +23,7 @@ type Props = {
   creditsOn: boolean;
   canRequest: boolean;
   busyId: string | null;
-  onRequest: (giverId: string, extra?: { roleTitle?: string; note?: string }) => Promise<unknown>;
+  onRequest: (giverId: string, extra?: { roleTitle?: string; note?: string; jobId?: string }) => Promise<unknown>;
   canOffer: boolean;
   onNotice: (text: string) => void;
   onOpenCompany: (company: SearchCompany) => void;

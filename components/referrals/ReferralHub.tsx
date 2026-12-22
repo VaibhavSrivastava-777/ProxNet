@@ -1,5 +1,7 @@
 "use client";
 
+import { ReferralContextCard } from "@/components/referrals/ReferralContextCard";
+import type { ReferralContext } from "@/lib/chat/referral-stage";
 import { nextAction, reminderAvailability, stageClock } from "@/lib/referral-next-actions";
 import { ReferralDetailsPrompt } from "@/components/referrals/ReferralDetailsPrompt";
 import { CompanyPendingPrompt } from "@/components/referrals/CompanyPendingPrompt";
@@ -60,6 +62,7 @@ type Req = {
   direction?: "seeker_initiated" | "giver_initiated";
   role_title?: string | null;
   note?: string | null;
+  context?: ReferralContext | null;
   remindersMuted?: boolean;
   stageSince?: string | null;
   expiresAt?: string | null;
@@ -377,7 +380,7 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
             act(
               giverId,
               "/api/referrals",
-              { giverId, ...(extra?.roleTitle ? { roleTitle: extra.roleTitle } : {}), ...(extra?.note ? { note: extra.note } : {}) },
+              { giverId, ...(extra?.roleTitle ? { roleTitle: extra.roleTitle } : {}), ...(extra?.note ? { note: extra.note } : {}), ...(extra?.jobId ? { jobId: extra.jobId } : {}) },
               creditsOn ? "Request sent. You'll be charged 1 credit only if they accept." : "Request sent."
             )
           }
@@ -709,7 +712,7 @@ function CompanyBrowse({
   companies: Company[] | null;
   selected: Company | null;
   onSelect: (company: Company | null) => void;
-  onRequest: (giverId: string, extra?: { roleTitle?: string; note?: string }) => Promise<unknown>;
+  onRequest: (giverId: string, extra?: { roleTitle?: string; note?: string; jobId?: string }) => Promise<unknown>;
   verifiedOnly: boolean;
   onVerifiedOnlyChange: (v: boolean) => void;
   canOffer: boolean;
@@ -905,6 +908,17 @@ function RequestList({
                 {STATUS_TEXT[r.status]}
               </span>
             </div>
+
+            {role === "giver" && r.status === "requested" && (
+              <>
+                {r.note && <p className="m-0 rounded-md bg-[var(--color-surface-secondary)] p-2 text-sm break-words">{r.note}</p>}
+                {r.context ? (
+                  <ReferralContextCard context={r.context} company={r.company} />
+                ) : (
+                  r.role_title && <p className="m-0 text-sm font-semibold break-words">{r.role_title}</p>
+                )}
+              </>
+            )}
 
             <StatusTracker status={r.status} startLabel="Requested" />
             <StageFooter r={r} viewer={role} busy={busy} onRemind={onRemind} onFind={onFind} />
