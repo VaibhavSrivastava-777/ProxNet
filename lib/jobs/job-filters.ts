@@ -454,13 +454,9 @@ export function isJobEligible(job: {
     return { eligible: false, reason: "URL is not a specific job posting requisition" };
   }
 
-  // A posting needs a stated posting date. Scrapers leave it empty when the source shows none.
-  if (!hasPostingDate(job.posted_at)) {
-    return { eligible: false, reason: "No posting date shown" };
-  }
-
-  // 30-Day Freshness Filter
-  if (!isJobFresh(job.posted_at, JOB_MAX_AGE_DAYS)) {
+  // 30-Day Freshness Filter. Only applies when the source states a posting date: a posting with
+  // no visible date is kept (it is stamped with the scrape date when saved).
+  if (hasPostingDate(job.posted_at) && !isJobFresh(job.posted_at, JOB_MAX_AGE_DAYS)) {
     return { eligible: false, reason: `Posted more than 30 days ago (${job.posted_at})` };
   }
 

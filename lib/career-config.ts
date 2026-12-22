@@ -1,6 +1,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { discoverAts } from "@/lib/ats-discovery";
 import { findCareersByWebSearch } from "@/lib/careers-search";
+import { escapeLike } from "@/lib/supabase/escape-like";
+import { WORK_EMAIL_REVERIFY_DAYS } from "@/lib/work-email-freshness";
 
 /**
  * Onboards a company the moment a professional verifies it through work-email OTP.
@@ -25,8 +27,10 @@ export async function ensureCareerPortalForCompany(rawName: string, origin?: str
     .ilike("company_name", name)
     .maybeSingle();
 
-  // Already mapped and already crawled: the daily run keeps it fresh.
-  if (existing && existing.provider !== "none" && existing.last_scraped_at) return;
+  // A company that was already crawled is left to the daily run, unless this is its first verified
+  // professional: then it becomes a verified company now and gets a fresh crawl straight away.
+  const firstVerified = (await countVerifiedAt(supabase, name)) <= 1;
+  if (existing && existing.provider !== "none" && existing.last_scraped_at && !firstVerified) return;
 
   let mapped = !!existing && existing.provider !== "none";
 
@@ -62,6 +66,19 @@ export async function ensureCareerPortalForCompany(rawName: string, origin?: str
   }
 
   if (mapped) await crawlCompanyNow(name, origin);
+}
+
+/** Active, unblocked professionals at the company whose work-email verification is still fresh. */
+async function countVerifiedAt(supabase: ReturnType<typeof createAdminClient>, name: string): Promise<number> {
+  const cutoff = new Date(Date.now() - WORK_EMAIL_REVERIFY_DAYS * 86400000).toISOString();
+  const { count } = await supabase
+    .from("users")
+    .select("id", { count: "exact", head: true })
+    .ilike("company", escapeLike(name))
+    .eq("is_active", true)
+    .eq("is_blocked", false)
+    .gte("work_email_verified_at", cutoff);
+  return count ?? 0;
 }
 
 /** Runs the network scraper for one company in its own function invocation (own time limit). */

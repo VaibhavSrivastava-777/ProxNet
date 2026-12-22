@@ -12,7 +12,7 @@
  */
 import { createHmac, randomInt, timingSafeEqual } from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { findCompanyByDomain } from "@/lib/company-domain";
+import { addCompanyDomain, isSameBrandDomain, resolveCompanyForDomain } from "@/lib/company-domain";
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { notify } from "@/lib/referrals";
 
@@ -278,7 +278,7 @@ export async function confirmWorkEmailCode(
   }
 
   // Subdomains count: a work email on gds.ey.com joins the company registered for ey.com.
-  const byDomain = await findCompanyByDomain(supabase, domain);
+  const byDomain = await resolveCompanyForDomain(supabase, domain);
 
   // The company is locked once set. A renewed verification keeps the existing company.
   const { data: current } = await supabase.from("users").select("company").eq("id", userId).single();
@@ -333,7 +333,8 @@ export async function setVerifiedCompany(userId: string, rawName: unknown): Prom
 
   const domain = user.work_email_domain.toLowerCase();
 
-  const byDomain = await findCompanyByDomain(supabase, domain);
+  let canonical: string | null = null;
+  const byDomain = await resolveCompanyForDomain(supabase, domain);
   if (byDomain) {
     // Another verified professional on this domain already named the company.
     if (normalizeCompany(byDomain.name) !== normalizeCompany(name)) {
@@ -342,14 +343,21 @@ export async function setVerifiedCompany(userId: string, rawName: unknown): Prom
   } else {
     const { data: byName } = await supabase
       .from("companies")
-      .select("id, domain")
+      .select("id, name, name_key, domain")
       .eq("name_key", normalizeCompany(name))
       .maybeSingle();
     if (byName) {
       if (byName.domain && byName.domain.toLowerCase() !== domain) {
-        return { ok: false, status: 409, error: `${name} is already linked to another domain.` };
+        // A second country domain of the same brand (hsbc.com and hsbc.co.in) links to the company.
+        // Any other domain is refused: it could be someone claiming a company they do not work for.
+        if (!isSameBrandDomain(byName.domain as string, domain)) {
+          return { ok: false, status: 409, error: `${name} is already linked to another domain.` };
+        }
+        await addCompanyDomain(supabase, byName.name_key as string, domain);
+        canonical = byName.name as string;
+      } else if (!byName.domain) {
+        await supabase.from("companies").update({ domain }).eq("id", byName.id);
       }
-      await supabase.from("companies").update({ domain }).eq("id", byName.id);
     } else {
       const { error: companyErr } = await supabase.from("companies").insert({ name, domain });
       if (companyErr) return { ok: false, status: 500, error: "Could not save the company. Try again." };
@@ -358,15 +366,15 @@ export async function setVerifiedCompany(userId: string, rawName: unknown): Prom
 
   const { data: updated } = await supabase
     .from("users")
-    .update({ company: byDomain?.name ?? name })
+    .update({ company: byDomain?.name ?? canonical ?? name })
     .eq("id", userId)
     .is("company", null)
     .select("company")
     .maybeSingle();
   if (!updated) return { ok: false, status: 409, error: "Your company is already set and cannot be changed." };
-  await notifyCompanyInterest(userId, byDomain?.name ?? name);
+  await notifyCompanyInterest(userId, byDomain?.name ?? canonical ?? name);
 
-  return { ok: true, company: byDomain?.name ?? name, domain };
+  return { ok: true, company: byDomain?.name ?? canonical ?? name, domain };
 }
 
 export async function getVerificationStatus(userId: string) {
