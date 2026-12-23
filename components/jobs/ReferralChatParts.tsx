@@ -211,3 +211,21 @@ export function MessageText({ body }: { body: string }) {
     </p>
   );
 }
+
+/** For the professional: the LinkedIn and portfolio links the candidate added to their profile. */
+export function CandidateLinks({ links }: { links: { linkedin: string | null; portfolio: string | null } }) {
+  const items = [
+    ["LinkedIn profile", links.linkedin],
+    ["Portfolio", links.portfolio],
+  ].filter((i): i is [string, string] => !!i[1]?.startsWith("https://"));
+  if (items.length === 0) return null;
+  return (
+    <div className="mx-auto mb-3 flex w-full max-w-md flex-wrap gap-x-5">
+      {items.map(([label, href]) => (
+        <a key={label} href={href} target="_blank" rel="noopener noreferrer nofollow" className="py-2 text-sm font-semibold text-[var(--color-primary)]">
+          {label}
+        </a>
+      ))}
+    </div>
+  );
+}

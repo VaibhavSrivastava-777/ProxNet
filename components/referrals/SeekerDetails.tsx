@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { WorkEmailVerification } from "@/components/verification/WorkEmailVerification";
 
-type Prefs = {
+export type Prefs = {
   employment_status: "employed" | "between_jobs" | null;
   last_employer: string | null;
   last_employer_ended_on: string | null;
@@ -27,8 +27,15 @@ const NOTICE_LABEL: Record<string, string> = {
  * Optional details for seekers (UX review section 5 and section 11): where you are right now,
  * target roles, notice period, and the opt-in "Actively looking" tag.
  */
-export function SeekerDetails({ showVerification = true }: { showVerification?: boolean }) {
+export function SeekerDetails({
+  showVerification = true,
+  onSaved,
+}: {
+  showVerification?: boolean;
+  onSaved?: (p: Prefs) => void;
+}) {
   const [prefs, setPrefs] = useState<Prefs | null>(null);
+  const [failed, setFailed] = useState(false);
   const [status, setStatus] = useState<"employed" | "between_jobs" | null>(null);
   const [lastEmployer, setLastEmployer] = useState("");
   const [endedOn, setEndedOn] = useState("");
@@ -60,9 +67,11 @@ export function SeekerDetails({ showVerification = true }: { showVerification?: 
     fetch("/api/referrals/preferences", { cache: "no-store" })
       .then((r) => r.json())
       .then((j: { preferences: Prefs | null }) => {
-        if (!cancelled && j.preferences) load(j.preferences);
+        if (cancelled) return;
+        if (j.preferences) load(j.preferences);
+        else setFailed(true);
       })
-      .catch(() => {});
+      .catch(() => !cancelled && setFailed(true));
     return () => {
       cancelled = true;
     };
@@ -94,7 +103,10 @@ export function SeekerDetails({ showVerification = true }: { showVerification?: 
     });
     setBusy(false);
     if (!ok) return setMessage({ kind: "err", text: json.error || "Could not save your details." });
-    if (json.preferences) load(json.preferences);
+    if (json.preferences) {
+      load(json.preferences);
+      onSaved?.(json.preferences);
+    }
     setMessage({ kind: "ok", text: "Saved." });
   };
 
@@ -121,17 +133,20 @@ export function SeekerDetails({ showVerification = true }: { showVerification?: 
     setMessage({ kind: "ok", text: "Verified as a former employee." });
   };
 
-  if (!prefs) return null;
+  if (!prefs) {
+    return (
+      <p role="status" className="m-0 text-sm text-[var(--color-text-secondary)]">
+        {failed ? "Could not load your details. Close this and try again." : "Loading…"}
+      </p>
+    );
+  }
 
   const fieldClass = "input w-full";
   const labelClass = "text-sm font-semibold";
 
   return (
-    <section id="referral-details" className="card flex flex-col gap-4 p-4 scroll-mt-20" aria-label="Your referral details">
-      <div>
-        <h2 className="text-h3 m-0">Your referral details</h2>
-        <p className="text-caption m-0 mt-1">Optional. These help professionals decide who to refer.</p>
-      </div>
+    <section id="referral-details" className="flex flex-col gap-4" aria-label="Your job search">
+      <p className="m-0 text-sm text-[var(--color-text-secondary)]">Optional. These help professionals decide who to refer.</p>
 
       <fieldset className="flex flex-col gap-2 border-0 p-0 m-0">
         <legend className={labelClass}>Where are you right now?</legend>

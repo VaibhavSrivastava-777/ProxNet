@@ -1,15 +1,17 @@
-import { connection } from "next/server";
+import { after, connection } from "next/server";
+import { cleanLinkedInUrl, cleanPortfolioUrl, readPortfolioAndRefresh } from "@/lib/profile-links";
 import { buildProfileEmbeddingText } from "@/lib/profile-embedding-text";
 import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/session";
+import { getCurrentUser, getFreshUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
-import { normalizeLinkedInUrl } from "@/lib/linkedin/normalize-url";
 import { isProfileIncomplete, calculateProfileCompleteness } from "@/lib/profile-validation";
 import { initiateWelcomeMessage } from "@/lib/ai-chat";
 import { reverseGeocodeGoogle as reverseGeocode } from "@/lib/geocode";
-import { refreshReferralProfile } from "@/lib/professional-summary";
+import { ownSummaryProblem, refreshReferralProfile } from "@/lib/professional-summary";
 import { invalidateCachedUser } from "@/lib/user-cache";
+
+export const maxDuration = 60;
 
 async function reverseGeocodeNominatim(lat: number, lng: number): Promise<string | null> {
   try {
@@ -44,7 +46,7 @@ async function reverseGeocodeNominatim(lat: number, lng: number): Promise<string
 
 export async function GET() {
   await connection();
-  const user = await getCurrentUser();
+  const user = await getFreshUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const digest = (user as any).profile_digest || {};
   return NextResponse.json({
@@ -120,7 +122,54 @@ export async function PATCH(request: Request) {
   updates.profile_digest = profileDigest;
 
   if (body.linkedin_profile_url !== undefined) {
-    updates.linkedin_profile_url = normalizeLinkedInUrl(body.linkedin_profile_url);
+    const given = typeof body.linkedin_profile_url === "string" ? body.linkedin_profile_url.trim() : "";
+    const linkedin = given ? cleanLinkedInUrl(given) : null;
+    if (given && !linkedin) {
+      return NextResponse.json({ error: "Enter your LinkedIn profile link, like linkedin.com/in/your-name." }, { status: 400 });
+    }
+    updates.linkedin_profile_url = linkedin;
+  }
+
+  // The one summary field on the profile: what professionals see. Empty means "let AI write it".
+  let rewriteSummary = false;
+  if (typeof body.summary === "string") {
+    const text = body.summary.trim();
+    const canMarkOwn = !!currentUser && "summary_edited_at" in currentUser;
+    if (!text) {
+      rewriteSummary = true;
+      if (canMarkOwn) updates.summary_edited_at = null;
+    } else if (text !== (currentUser?.anonymous_summary ?? "").trim()) {
+      const problem = ownSummaryProblem(text, [body.full_name ?? currentUser?.full_name, currentUser?.company, currentUser?.last_employer]);
+      if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+      updates.anonymous_summary = text;
+      updates.anonymous_summary_at = new Date().toISOString();
+      if (canMarkOwn) updates.summary_edited_at = new Date().toISOString();
+      // "Open to referrals" and the older matching screens look for an About text.
+      const about = currentUser?.about?.trim();
+      if (!about || about === currentUser?.anonymous_summary?.trim()) updates.about = text;
+    }
+  }
+
+  // Portfolio link: saved now, read in the background. Ignored until its columns exist.
+  let portfolioToRead: string | null = null;
+  let portfolioRemoved = false;
+  if (body.portfolio_url !== undefined && currentUser && "portfolio_url" in currentUser) {
+    const given = typeof body.portfolio_url === "string" ? body.portfolio_url.trim() : "";
+    const portfolio = given ? cleanPortfolioUrl(given) : null;
+    if (given && !portfolio) {
+      return NextResponse.json({ error: "Enter a public web address for your portfolio, like yourname.com or github.com/you." }, { status: 400 });
+    }
+    if (portfolio !== (currentUser.portfolio_url ?? null)) {
+      const lastRead = Date.parse(currentUser.portfolio_read_at ?? "");
+      if (portfolio && lastRead > Date.now() - 60_000) {
+        return NextResponse.json({ error: "We're still reading your last link. Try again in a minute." }, { status: 429 });
+      }
+      updates.portfolio_url = portfolio;
+      updates.portfolio_notes = null;
+      if (portfolio) updates.portfolio_read_at = new Date().toISOString();
+      portfolioToRead = portfolio;
+      portfolioRemoved = !portfolio;
+    }
   }
 
   const homeLat = body.home_lat !== undefined ? body.home_lat : currentUser?.home_lat;
@@ -211,21 +260,33 @@ export async function PATCH(request: Request) {
   }
 
   // Refresh the anonymous summary and referral embedding whenever the text it is written from changes.
-  const summaryInputsChanged = ["about", "resume_text", "professional_bio", "job_title", "tags"].some(
-    (k) => body[k] !== undefined
-  );
+  const summaryInputsChanged =
+    rewriteSummary ||
+    portfolioRemoved ||
+    updates.anonymous_summary !== undefined ||
+    ["about", "resume_text", "professional_bio", "job_title", "tags"].some(
+      (k) => body[k] !== undefined && JSON.stringify(body[k]) !== JSON.stringify(currentUser?.[k] ?? null)
+    );
   if (summaryInputsChanged) {
     Object.assign(
       updates,
-      await refreshReferralProfile({
-        company: currentUser?.company,
-        full_name: body.full_name ?? currentUser?.full_name,
-        job_title: body.job_title ?? currentUser?.job_title,
-        tags: Array.isArray(body.tags) ? body.tags : currentUser?.tags,
-        about: body.about ?? currentUser?.about,
-        professional_bio: body.professional_bio ?? currentUser?.professional_bio,
-        resume_text: body.resume_text ?? currentUser?.resume_text,
-      })
+      await refreshReferralProfile(
+        {
+          company: currentUser?.company,
+          full_name: body.full_name ?? currentUser?.full_name,
+          job_title: body.job_title ?? currentUser?.job_title,
+          tags: Array.isArray(body.tags) ? body.tags : currentUser?.tags,
+          about: body.about ?? currentUser?.about,
+          professional_bio: body.professional_bio ?? currentUser?.professional_bio,
+          resume_text: body.resume_text ?? currentUser?.resume_text,
+          portfolio_notes: updates.portfolio_url === undefined ? currentUser?.portfolio_notes : null,
+          anonymous_summary: rewriteSummary ? null : ((updates.anonymous_summary as string) ?? currentUser?.anonymous_summary),
+          // Just written counts as their own, even before the column exists.
+          summary_edited_at: rewriteSummary ? null : ((updates.summary_edited_at ?? updates.anonymous_summary_at ?? currentUser?.summary_edited_at) as string | null),
+        },
+        [],
+        { keepOnFailure: true }
+      )
     );
   }
 
@@ -238,6 +299,17 @@ export async function PATCH(request: Request) {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   invalidateCachedUser(user.id);
+  if (portfolioToRead) {
+    const link = portfolioToRead;
+    after(async () => {
+      try {
+        await readPortfolioAndRefresh(supabase, user.id, link);
+      } catch (err) {
+        console.error("Portfolio not read:", err instanceof Error ? err.message : err);
+      }
+      invalidateCachedUser(user.id);
+    });
+  }
 
   const responseData = {
     ...data,

@@ -20,6 +20,8 @@ export type SummarySource = {
   about?: string | null;
   professional_bio?: string | null;
   resume_text?: string | null;
+  /** What AI found on their portfolio page. */
+  portfolio_notes?: string | null;
 };
 
 const SYSTEM_PROMPT = `You write anonymous professional summaries for a referral marketplace.
@@ -36,9 +38,22 @@ function sourceText(src: SummarySource): string {
     src.tags?.length ? `Skills: ${src.tags.join(", ")}` : null,
     src.professional_bio ? `Bio: ${src.professional_bio}` : null,
     src.about ? `About: ${src.about}` : null,
+    src.portfolio_notes ? `Portfolio: ${src.portfolio_notes}` : null,
     src.resume_text ? `Resume: ${src.resume_text}` : null,
   ].filter(Boolean);
   return parts.join("\n").slice(0, MAX_SOURCE);
+}
+
+export const OWN_SUMMARY_MAX = MAX_SUMMARY;
+
+/** What is wrong with a summary the person wrote themselves, or null. It must work as an anonymous card. */
+export function ownSummaryProblem(text: string, names: Array<string | null | undefined>): string | null {
+  if (text.length < MIN_SUMMARY) return `Write at least ${MIN_SUMMARY} characters, or leave it empty and AI will write it.`;
+  if (text.length > MAX_SUMMARY) return `Keep your summary under ${MAX_SUMMARY} characters.`;
+  const longNumber = (text.match(/\+?\d[\d\s-]{7,}\d/g) ?? []).some((n) => n.replace(/\D/g, "").length >= 10);
+  if (longNumber || /\S@\S|https?:\/\/|www\./i.test(text)) return "Take out links, email addresses and phone numbers. Your summary is anonymous.";
+  if (redactIdentifiers(text, names) !== text) return "Take out your name and employer. Your summary is anonymous.";
+  return null;
 }
 
 /** Rejects text that still looks personal: contact details, links, or long digit runs. */
@@ -90,7 +105,7 @@ export async function generateAnonymousSummary(
 /** Embedding for ranking: role, skills and the anonymous summary. Null when there is no summary or no key. */
 export async function embedReferralProfile(
   summary: string | null,
-  src: Pick<SummarySource, "job_title" | "tags">
+  src: Pick<SummarySource, "job_title" | "tags" | "portfolio_notes">
 ): Promise<number[] | null> {
   const key = process.env.OPENAI_API_KEY;
   if (!key || !summary) return null;
@@ -98,6 +113,7 @@ export async function embedReferralProfile(
     src.job_title ? `Role: ${src.job_title}` : null,
     src.tags?.length ? `Skills: ${src.tags.join(", ")}` : null,
     `Summary: ${summary}`,
+    src.portfolio_notes ? `Work: ${src.portfolio_notes}` : null,
   ]
     .filter(Boolean)
     .join("\n")
@@ -117,17 +133,30 @@ export async function embedReferralProfile(
   }
 }
 
-/** Everything a profile row needs for referrals: summary, its timestamp, and the ranking embedding. */
+/**
+ * Everything a profile row needs for referrals: summary, its timestamp, and the ranking embedding.
+ *
+ * A summary the person wrote (`summary_edited_at` set) is never replaced. With `keepOnFailure`, a model that is down
+ * leaves the saved summary and embedding as they are instead of emptying them. Do not use it after deleting
+ * something the old summary was written from.
+ */
 export async function refreshReferralProfile(
-  src: SummarySource & { company?: string | null; full_name?: string | null },
-  extraIdentifiers: Array<string | null | undefined> = []
+  src: SummarySource & {
+    company?: string | null;
+    full_name?: string | null;
+    anonymous_summary?: string | null;
+    summary_edited_at?: string | null;
+  },
+  extraIdentifiers: Array<string | null | undefined> = [],
+  { keepOnFailure = false }: { keepOnFailure?: boolean } = {}
 ) {
-  const identifiers = [src.company, src.full_name, ...extraIdentifiers];
-  const summary = await generateAnonymousSummary(src, identifiers);
-  const embedding = await embedReferralProfile(summary, src);
+  const saved = src.anonymous_summary?.trim() || null;
+  const own = !!src.summary_edited_at && !!saved;
+  const written = own ? null : await generateAnonymousSummary(src, [src.company, src.full_name, ...extraIdentifiers]);
+  const keep = own || (keepOnFailure && !written && !!saved);
+  const embedding = await embedReferralProfile(keep ? saved : written, src);
   return {
-    anonymous_summary: summary,
-    anonymous_summary_at: new Date().toISOString(),
-    referral_embedding: embedding,
+    ...(keep ? {} : { anonymous_summary: written, anonymous_summary_at: new Date().toISOString() }),
+    ...(embedding || !keep ? { referral_embedding: embedding } : {}),
   };
 }

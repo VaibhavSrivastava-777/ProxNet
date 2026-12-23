@@ -61,6 +61,14 @@ export interface User {
   open_to_referrals?: boolean;
   anonymous_summary?: string | null;
   anonymous_summary_at?: string | null;
+  /** Missing until migration 20261228 has been run. */
+  portfolio_url?: string | null;
+  portfolio_notes?: string | null;
+  portfolio_read_at?: string | null;
+  summary_edited_at?: string | null;
+  target_roles?: string[] | null;
+  notice_period?: string | null;
+  actively_looking_until?: string | null;
   referral_reminder_sent_at?: string | null;
   created_at: string;
   updated_at: string;

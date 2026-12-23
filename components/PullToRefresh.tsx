@@ -17,7 +17,9 @@ export function PullToRefresh({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const handleTouchStart = (e: TouchEvent) => {
-      if (window.scrollY <= 5 && e.touches.length === 1) {
+      // A dialog scrolls on its own: dragging down in it must not refresh the page behind.
+      const inDialog = e.target instanceof Element && !!e.target.closest('[role="dialog"]');
+      if (!inDialog && window.scrollY <= 5 && e.touches.length === 1) {
         touchStartY.current = e.touches[0].clientY;
         isPulling.current = true;
       } else {

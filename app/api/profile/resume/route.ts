@@ -43,7 +43,7 @@ export async function DELETE() {
   // Rebuild the anonymous summary from what remains (about, skills, role).
   const { data: remaining } = await supabase
     .from("users")
-    .select("job_title, tags, about, professional_bio, company, full_name")
+    .select("*")
     .eq("id", user.id)
     .single();
   if (remaining) {

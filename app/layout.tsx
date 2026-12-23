@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import { Nav } from "@/components/Nav";
 import { ThemeProvider } from "@/components/ThemeProvider";
-import { BlockUserWrapper } from "@/components/BlockUserWrapper";
+import { BlockedUserGate } from "@/components/BlockedUserGate";
 import { Suspense } from "react";
 import "./globals.css";
 
@@ -117,11 +117,10 @@ export default function RootLayout({
           <Nav />
           <ReferralReadinessPrompt />
           <PullToRefresh>
-            <Suspense fallback={<main className="main-content">{children}</main>}>
-              <BlockUserWrapper>
-                <main className="main-content">{children}</main>
-              </BlockUserWrapper>
+            <Suspense fallback={null}>
+              <BlockedUserGate />
             </Suspense>
+            <main className="main-content">{children}</main>
           </PullToRefresh>
         </ThemeProvider>
       </body>

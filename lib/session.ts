@@ -6,6 +6,14 @@ import { isSupabaseConfigured } from "./supabase/is-configured";
 import type { User } from "./types";
 import { getCachedUser, setCachedUser } from "./user-cache";
 
+/** The signed-in user straight from the database. For their own profile, where a save must show at once. */
+export async function getFreshUser(): Promise<User | null> {
+  const user = await getCurrentUser();
+  if (!user) return null;
+  const row = await findUserById(user.id);
+  return row ? { ...row, profile_photo_url: row.profile_photo_url || user.profile_photo_url } : user;
+}
+
 export async function getCurrentUser(): Promise<User | null> {
   const session = await auth();
   const sessionUserId = (session?.user as { id?: string } | undefined)?.id;

@@ -16,6 +16,8 @@ export type ChatReferral = {
   roleTitle: string | null;
   link: string | null;
   context: ReferralContext | null;
+  /** The candidate's own links, for the professional who accepted them. */
+  links?: { linkedin: string | null; portfolio: string | null } | null;
 };
 
 export const STAGES = ["Accepted", "Link posted", "Received"] as const;

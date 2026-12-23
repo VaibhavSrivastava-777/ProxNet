@@ -1,3 +1,4 @@
+import { realLinkedInUrl } from "@/lib/profile-links";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -56,6 +57,14 @@ export async function GET(
     link: referral.referral_link ?? null,
     context: extra?.context ?? null,
   };
+
+  // Names are already shared here, so the professional can also see the links the candidate added.
+  if (chatReferral?.viewer === "giver") {
+    const { data: candidate } = await supabase.from("users").select("*").eq("id", referral!.seeker_id).maybeSingle();
+    const linkedin = candidate ? realLinkedInUrl(candidate) : null;
+    const portfolio = (candidate?.portfolio_url as string | null | undefined) ?? null;
+    if (linkedin || portfolio) chatReferral.links = { linkedin, portfolio };
+  }
 
   let otherContact: string | null = null;
   if (!chatReferral && thread.status === "revealed" && other) {
