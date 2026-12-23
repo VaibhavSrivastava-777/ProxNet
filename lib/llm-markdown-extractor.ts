@@ -1,6 +1,38 @@
 import { ScrapedJob } from "./scrape-strategies";
 import { parsePostedDate } from "./jobs/posted-date";
 
+// A page with 25+ jobs is a long answer: 30 seconds was not enough for EY and IBM.
+// Website routes on Vercel are cut off after 60 seconds, so they keep the short limit and a single try.
+const ON_VERCEL = !!process.env.VERCEL;
+const AI_TIMEOUT_MS = ON_VERCEL ? 30_000 : 120_000;
+const AI_ATTEMPTS = ON_VERCEL ? 1 : 2;
+
+/** Sends the request, trying once more after a timeout, network error, rate limit or server error. */
+async function askAi(openaiKey: string, body: string): Promise<string> {
+  let problem = "";
+  for (let attempt = 1; attempt <= AI_ATTEMPTS; attempt++) {
+    if (attempt > 1) await new Promise((r) => setTimeout(r, 3000));
+    try {
+      const res = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${openaiKey}` },
+        body,
+        signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+      });
+      if (res.ok) return (await res.json()).choices[0].message.content;
+      problem = `OpenAI returned ${res.status}`;
+      if (res.status !== 429 && res.status < 500) break;
+    } catch (err) {
+      problem =
+        err instanceof Error && err.name === "TimeoutError"
+          ? `no answer from OpenAI within ${AI_TIMEOUT_MS / 1000}s`
+          : err instanceof Error ? err.message : "unknown error";
+    }
+    console.warn(`  [LLM] Attempt ${attempt}/${AI_ATTEMPTS} failed: ${problem}`);
+  }
+  throw new Error(`Page loaded, but AI could not read the job list: ${problem}`);
+}
+
 export async function extractJobsFromMarkdown(
   markdown: string,
   boardUrl: string,
@@ -33,27 +65,15 @@ ${truncatedMarkdown}
 ---
 `;
 
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${openaiKey}`
-    },
-    body: JSON.stringify({
+  const content = await askAi(
+    openaiKey,
+    JSON.stringify({
       model: "gpt-4o-mini", // fast and cheap
       messages: [{ role: "user", content: prompt }],
       temperature: 0,
-      response_format: { type: "json_object" } // wait, json_object requires the prompt to specify returning an object
-    }),
-    signal: AbortSignal.timeout(30000)
-  });
-
-  if (!res.ok) {
-    throw new Error(`OpenAI API failed: ${res.status}`);
-  }
-
-  const data = await res.json();
-  const content = data.choices[0].message.content;
+      response_format: { type: "json_object" },
+    })
+  );
 
   try {
     const parsed = JSON.parse(content);
