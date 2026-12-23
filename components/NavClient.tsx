@@ -819,7 +819,7 @@ export function NavClient({ session, userName, userId, profileComplete = false }
     return () => clearInterval(interval);
   }, [session]);
 
-  // Profile Completion & Geolocation
+  // Profile completion
   useEffect(() => {
     if (!session) return;
     fetch("/api/profile")
@@ -833,7 +833,6 @@ export function NavClient({ session, userName, userId, profileComplete = false }
           setWalletBalance(user.wallet);
         }
         
-        let hasHomeLocation = !!user.home_lat;
         const dismissed = sessionStorage.getItem("dismissed_profile_reminder");
 
         const isAndroidApp = typeof window !== "undefined" && Boolean((window as any).AndroidBridge);
@@ -841,46 +840,10 @@ export function NavClient({ session, userName, userId, profileComplete = false }
           (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") ||
           isAndroidApp;
         const isPushClaimed = Boolean((user as any)?.profile_digest?.push_reward_claimed || (user as any)?.push_reward_claimed);
-        let missing = getMissingProfileWizardSteps(user, isNotifGranted || isPushClaimed);
+        const missing = getMissingProfileWizardSteps(user, isNotifGranted || isPushClaimed);
         setMissingStepCount(missing.length);
 
-        if (!hasHomeLocation) {
-          if (navigator.geolocation) {
-            navigator.geolocation.getCurrentPosition(async (pos) => {
-              const lat = pos.coords.latitude;
-              const lng = pos.coords.longitude;
-              try {
-                const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`);
-                const data = await res.json();
-                let name = "Current Location";
-                if (data && data.address) {
-                  name = data.address.suburb || data.address.neighbourhood || data.address.city || data.address.town || data.address.village || data.address.county || "Current Location";
-                }
-                await fetch("/api/profile", {
-                  method: "PATCH",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ home_lat: lat, home_lng: lng, home_name: name })
-                });
-                
-                const updatedUser = { ...user, home_lat: lat, home_lng: lng, home_name: name };
-                setProfileUser(updatedUser);
-                missing = getMissingProfileWizardSteps(updatedUser, isNotifGranted || isPushClaimed);
-                setMissingStepCount(missing.length);
-                if (missing.length > 0 && !dismissed) setShowProfileReminder(true);
-              } catch (e) {
-                console.error("Failed to reverse geocode and save location", e);
-                if (missing.length > 0 && !dismissed) setShowProfileReminder(true);
-              }
-            }, (err) => {
-              console.warn("Geolocation denied or failed", err);
-              if (missing.length > 0 && !dismissed) setShowProfileReminder(true);
-            });
-          } else {
-             if (missing.length > 0 && !dismissed) setShowProfileReminder(true);
-          }
-        } else {
-          if (missing.length > 0 && !dismissed) setShowProfileReminder(true);
-        }
+        if (missing.length > 0 && !dismissed) setShowProfileReminder(true);
       })
       .catch(() => {});
   }, [session]);

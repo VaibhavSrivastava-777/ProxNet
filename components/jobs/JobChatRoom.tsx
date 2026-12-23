@@ -7,7 +7,7 @@ import { useStickToBottom } from "@/lib/chat/use-stick-to-bottom";
 import { readDraft, saveDraft } from "@/lib/chat/draft";
 import { countNewSince, dayLabel, receiptFor, toRows, type ChatMessage } from "@/lib/chat/messages";
 import { closedText, REFERRAL_MESSAGE_PREFIX } from "@/lib/chat/referral-stage";
-import { ClosedNotice, MessageText, NextStep, ReferralLinkCard, StageSteps } from "./ReferralChatParts";
+import { CandidateLinks, ClosedNotice, MessageText, NextStep, ReferralLinkCard, StageSteps } from "./ReferralChatParts";
 import { ReferralContextCard } from "@/components/referrals/ReferralContextCard";
 import { RevealBanner } from "./RevealBanner";
 import { ChatSkeleton } from "./ChatSkeleton";
@@ -214,6 +214,7 @@ export function JobChatRoom({ threadId }: { threadId: string }) {
                 <ReferralContextCard context={referral.context} company={companyName} />
               </div>
             )}
+            {referral?.links && <CandidateLinks links={referral.links} />}
             {!thread && messages.length === 0 && <ChatSkeleton />}
             {thread && messages.length === 0 && (
               <p className="m-0 py-12 text-center text-sm text-[var(--color-text-secondary)]">No messages yet. Say hello.</p>

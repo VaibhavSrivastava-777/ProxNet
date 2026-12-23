@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/session";
+import { getFreshUser } from "@/lib/session";
 import { ProfileView } from "@/components/profile/ProfileView";
 
 export default async function ProfilePage({
@@ -8,7 +8,7 @@ export default async function ProfilePage({
   searchParams: Promise<{ edit?: string; focus?: string }>;
 }) {
   const { edit, focus } = await searchParams;
-  const user = await getCurrentUser();
+  const user = await getFreshUser();
   if (!user) redirect("/login");
 
   return (

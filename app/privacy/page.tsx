@@ -139,8 +139,15 @@ export default function PrivacyPolicyPage() {
             </ul>
           </section>
 
+          <section id="profile-links">
+            <h2 className="text-h3 font-bold text-[var(--color-primary)] m-0 mb-3">7. Portfolio and LinkedIn Links</h2>
+            <p className="m-0">
+              Both are optional. A professional sees them only after accepting your referral. If you add a portfolio link, our page reader (Firecrawl) opens that public page once and our AI provider (OpenAI) notes the skills and work it shows, to improve your job matches. We do not read LinkedIn pages. Remove the link in your profile to delete it and the notes.
+            </p>
+          </section>
+
           <section id="anonymous-broadcast">
-            <h2 className="text-h3 font-bold text-[var(--color-primary)] m-0 mb-3">7. Anonymous Broadcast</h2>
+            <h2 className="text-h3 font-bold text-[var(--color-primary)] m-0 mb-3">8. Anonymous Broadcast</h2>
             <p className="m-0 mb-3">Off unless you start it. It ends after 14 days, or whenever you stop it.</p>
             <ul className="list-disc pl-5 flex flex-col gap-2 m-0">
               <li>

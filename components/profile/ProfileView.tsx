@@ -1,21 +1,34 @@
 "use client";
 
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { User } from "@/lib/types";
 import { WorkEmailVerification } from "@/components/verification/WorkEmailVerification";
 import { SeekerDetails } from "@/components/referrals/SeekerDetails";
-import { LocationAutocomplete } from "@/components/map/LocationAutocomplete";
+import { isSyntheticLinkedInUrl } from "@/lib/linkedin/normalize-url";
+import { EditorSheet } from "@/components/profile/EditorSheet";
+import { EditProfileSheet, type EditField } from "@/components/profile/EditProfileSheet";
 import { signOutAction } from "@/app/actions";
-import { cardSkills, cardSummary } from "@/lib/referrals-card";
 
 type Notice = { kind: "ok" | "err"; text: string } | null;
 
+/** How long a portfolio page is given to be read before we say it could not be. */
+const READING_MS = 90_000;
+const NOTICE_LABEL: Record<string, string> = { immediate: "Immediate joiner", "15": "15 days' notice", "30": "30 days' notice", "60": "60 days' notice", "90": "90 days' notice" };
+
+type Sheet = "profile" | "job";
+
 /**
- * Profile: a simple summary by default (photo, name, company, two stat cards).
- * "Edit" reveals the full editing tools: details, work verification and locations.
+ * Gives an open editor its own step for the phone's Back button. The current state is passed on and the address is left
+ * out on purpose: otherwise the Next.js router treats it as a navigation, and can rebuild the page and empty the form.
+ */
+const addHistoryStep = () => window.history.pushState(window.history.state, "");
+
+/**
+ * Profile: how the person appears, what would improve their matches, and their settings.
+ * Writing happens in full-screen editors (EditProfileSheet, SeekerDetails); switches and files save on the spot.
  */
 export function ProfileView({
   initialUser,
@@ -28,30 +41,61 @@ export function ProfileView({
 }) {
   const router = useRouter();
   const [user, setUser] = useState<User>(initialUser);
-  const [editing, setEditing] = useState(startEditing);
-  const [fullName, setFullName] = useState(initialUser.full_name ?? "");
-  const [jobTitle, setJobTitle] = useState(initialUser.job_title ?? "");
+  const [sheet, setSheet] = useState<Sheet | null>(startEditing ? (focus === "referral-details" ? "job" : "profile") : null);
+  const [editField, setEditField] = useState<EditField | undefined>(undefined);
+  const dirtyRef = useRef(false);
+  // True while the editor has its own step in the browser history, so the phone's Back button closes it.
+  const pushedRef = useRef(false);
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
   const [referralsMade, setReferralsMade] = useState<number | null>(null);
-  const [officeQuery, setOfficeQuery] = useState(initialUser.office_name ?? "");
   const fileRef = useRef<HTMLInputElement>(null);
   const resumeRef = useRef<HTMLInputElement>(null);
   const [uploadingResume, setUploadingResume] = useState(false);
+  const [now] = useState(() => Date.now());
+  const activelyLooking = Date.parse(user.actively_looking_until ?? "") > now;
 
   const verified = isWorkEmailFresh(user.work_email_verified_at);
   const hasCompany = !!user.company?.trim();
-  const initial = (user.full_name || "?").charAt(0).toUpperCase();
   // Derived from the user object, so a failed save leaves the switch where it was.
   const openToReferrals = user.open_to_referrals === true;
   // Matching needs text: a resume or an About section (PRD v2, option 1).
   const canOpenToReferrals = !!user.resume_url || !!user.resume_text?.trim() || !!user.about?.trim();
 
+  const openSheet = (next: Sheet, field?: EditField) => {
+    dirtyRef.current = false;
+    setEditField(field);
+    setNotice(null);
+    setSheet(next);
+    addHistoryStep();
+    pushedRef.current = true;
+  };
+  const closeSheet = useCallback((discard = false) => {
+    if (!discard && dirtyRef.current && !window.confirm("Leave without saving your changes?")) return;
+    dirtyRef.current = false;
+    setSheet(null);
+    if (pushedRef.current) {
+      window.history.back();
+    } else window.history.replaceState(window.history.state, "", "/profile");
+  }, []);
   useEffect(() => {
-    if (!startEditing || !focus) return;
-    const t = setTimeout(() => document.getElementById(focus)?.scrollIntoView({ behavior: "smooth", block: "start" }), 300);
-    return () => clearTimeout(t);
-  }, [startEditing, focus]);
+    const onBack = (e: PopStateEvent) => {
+      if (!pushedRef.current) return;
+      e.stopImmediatePropagation();
+      if (dirtyRef.current && !window.confirm("Leave without saving your changes?")) {
+        addHistoryStep();
+        return;
+      }
+      pushedRef.current = false;
+      dirtyRef.current = false;
+      setSheet(null);
+    };
+    window.addEventListener("popstate", onBack, true);
+    return () => window.removeEventListener("popstate", onBack, true);
+  }, []);
+  const onDirtyChange = useCallback((dirty: boolean) => {
+    dirtyRef.current = dirty;
+  }, []);
 
   useEffect(() => {
     fetch("/api/profile/stats", { cache: "no-store" })
@@ -83,20 +127,47 @@ export function ProfileView({
     }
   };
 
-  // First visit: if no home location yet, use the device location once (optional, skipped on denial).
+  /** Saves the Edit profile form. Returns what went wrong, or null. */
+  const saveProfile = async (changes: Record<string, unknown>): Promise<string | null> => {
+    try {
+      const res = await fetch("/api/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(changes),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json) return (res.status < 500 && json?.error) || "Could not save. Please try again.";
+      setUser((u) => ({ ...u, ...json }) as User);
+      closeSheet(true);
+      setNotice({ kind: "ok", text: "Profile saved." });
+      window.scrollTo({ top: 0 });
+      return null;
+    } catch {
+      return "Could not save. Check your connection and try again.";
+    }
+  };
+
+  // While a portfolio page is being read, look for the result every few seconds.
+  const [readingUntil, setReadingUntil] = useState(0);
+  const portfolioWaiting = !!user.portfolio_url && !user.portfolio_notes;
+  const readStarted = Date.parse(user.portfolio_read_at ?? "");
   useEffect(() => {
-    if (user.home_lat != null || typeof navigator === "undefined" || !navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        void save({ home_lat: pos.coords.latitude, home_lng: pos.coords.longitude }, "Home location set from your current position.");
-      },
-      () => {
-        // Denied or unavailable: the home location stays optional.
-      },
-      { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 }
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const until = portfolioWaiting && readStarted ? readStarted + READING_MS : 0;
+    const check = async () => {
+      if (Date.now() >= until) return setReadingUntil(0);
+      setReadingUntil(until);
+      const fresh = (await fetch("/api/profile", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as User | null;
+      if (fresh?.portfolio_notes) {
+        setUser((u) => ({ ...u, portfolio_notes: fresh.portfolio_notes, anonymous_summary: fresh.anonymous_summary }));
+      }
+    };
+    const first = setTimeout(check, 0);
+    const timer = until ? setInterval(check, 6000) : undefined;
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [portfolioWaiting, readStarted]);
 
   const uploadPhoto = async (file: File) => {
     setBusy(true);
@@ -118,18 +189,6 @@ export function ProfileView({
     } finally {
       setBusy(false);
     }
-  };
-
-  const useCurrentLocation = () => {
-    if (!navigator.geolocation) {
-      setNotice({ kind: "err", text: "Location is not available in this browser." });
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => save({ home_lat: pos.coords.latitude, home_lng: pos.coords.longitude }, "Home location updated."),
-      () => setNotice({ kind: "err", text: "Location permission was not granted." }),
-      { enableHighAccuracy: false, timeout: 10000 }
-    );
   };
 
   const uploadResume = async (file: File) => {
@@ -172,8 +231,27 @@ export function ProfileView({
     }
   };
 
+  const skills = (user.tags ?? []).filter((t) => typeof t === "string" && t.trim());
+  const summary = user.anonymous_summary?.trim() || "";
+  const linkedin = isSyntheticLinkedInUrl(user.linkedin_profile_url, user.linkedin_sub) ? null : user.linkedin_profile_url;
+  const targetRoles = user.target_roles ?? [];
+  const hasResume = !!(user.resume_url || user.resume_text?.trim());
+
+  type Todo = { label: string; why: string; sheet: Sheet | "resume"; field?: EditField };
+  const steps: (Todo | false)[] = [
+    !hasResume && { label: "Upload your resume", why: "Gives AI the most to match you with", sheet: "resume" },
+    !user.job_title?.trim() && { label: "Add your job title", why: "The first thing professionals see", sheet: "profile" },
+    skills.length < 3 && { label: skills.length ? "Add more skills" : "Add your skills", why: "At least three, so jobs are matched on what you do", sheet: "profile", field: "skills" },
+    !summary && { label: "Write a summary", why: "Professionals decide from this", sheet: "profile", field: "summary" },
+    "portfolio_url" in user &&
+      !user.portfolio_url &&
+      !linkedin && { label: "Add a portfolio or LinkedIn link", why: "A portfolio also improves your matches", sheet: "profile", field: "links" },
+    targetRoles.length === 0 && { label: "Choose your target roles", why: "Tells AI which jobs to ask about", sheet: "job" },
+  ];
+  const todo = steps.filter((t): t is Todo => !!t);
+
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
       {/* Top bar */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
@@ -189,41 +267,15 @@ export function ProfileView({
           </button>
           <h1 className="text-h3 m-0">Profile</h1>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setEditing((v) => !v);
-            setNotice(null);
-          }}
-          className="btn btn-secondary btn-sm"
-          aria-expanded={editing}
-        >
-          {editing ? "Done" : "Edit"}
+        <button type="button" onClick={() => openSheet("profile")} className="btn btn-secondary btn-sm">
+          Edit profile
         </button>
       </div>
 
-      {/* Hero */}
-      <section className="flex flex-col items-center gap-3 text-center">
-        <button
-          type="button"
-          onClick={() => fileRef.current?.click()}
-          disabled={busy}
-          aria-label="Change profile photo"
-          className="relative shrink-0 rounded-2xl"
-        >
-          {user.profile_photo_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={user.profile_photo_url}
-              alt=""
-              referrerPolicy="no-referrer"
-              className="h-40 w-40 rounded-2xl border border-[var(--color-border)] object-cover shadow-sm"
-            />
-          ) : (
-            <span className="flex h-40 w-40 items-center justify-center rounded-2xl border border-[var(--color-border)] bg-[var(--color-primary-subtle)] text-5xl font-bold text-[var(--color-primary)]">
-              {initial}
-            </span>
-          )}
+      {/* Who I am */}
+      <section className="card flex items-center gap-4 p-4">
+        <button type="button" onClick={() => fileRef.current?.click()} disabled={busy} aria-label="Change profile photo" className="shrink-0 cursor-pointer rounded-2xl border-none bg-transparent p-0">
+          <ProfilePhoto user={user} className="h-20 w-20 text-3xl" />
         </button>
         <input
           ref={fileRef}
@@ -236,30 +288,23 @@ export function ProfileView({
             e.target.value = "";
           }}
         />
-
-        <div className="flex flex-col items-center gap-1">
-          <div className="text-xl font-bold leading-tight">{user.full_name || "Your name"}</div>
-          <div className="text-sm text-[var(--color-text-secondary)]">
-            {user.job_title || "Add your designation"}
-          </div>
-          <div className="flex items-center justify-center gap-1.5 text-sm font-semibold">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <div className="break-words text-xl font-bold leading-tight">{user.full_name || "Your name"}</div>
+          <div className="break-words text-sm text-[var(--color-text-secondary)]">{user.job_title || "No job title yet"}</div>
+          <div className="flex items-center gap-1.5 text-sm font-semibold">
             {user.employment_status === "between_jobs" && user.last_employer?.trim() ? (
               <span>Ex-{user.last_employer.trim()}</span>
             ) : verified && hasCompany ? (
               <>
                 <span>{user.company}</span>
-                <span
-                  className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--color-success,#1ea64a)] text-white"
-                  title="Verified work email"
-                >
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--color-success,#1ea64a)] text-white" title="Verified work email">
                   <CheckIcon />
                 </span>
               </>
-            ) : (
-              <span className="text-xs font-normal text-[var(--color-text-tertiary)]">
-                Company unlocks after work-email verification
-              </span>
-            )}
+            ) : null}
+          </div>
+          <div className="text-xs text-[var(--color-text-tertiary)]">
+            {[referralsMade ? `${referralsMade} referral${referralsMade === 1 ? "" : "s"} made` : null, `On ProxNet for ${formatMemberFor(user.created_at)}`].filter(Boolean).join(" · ")}
           </div>
         </div>
       </section>
@@ -270,16 +315,65 @@ export function ProfileView({
         </div>
       )}
 
-      {/* Stat cards */}
-      <section className="grid grid-cols-2 gap-3">
-        <div className="card flex flex-col gap-2 p-4">
-          <span className="text-sm text-[var(--color-text-secondary)]">Referrals made</span>
-          <span className="text-xl font-bold">{referralsMade === null ? "—" : referralsMade}</span>
-        </div>
-        <div className="card flex flex-col gap-2 p-4">
-          <span className="text-sm text-[var(--color-text-secondary)]">On ProxNet for</span>
-          <span className="text-xl font-bold">{formatMemberFor(user.created_at)}</span>
-        </div>
+      {/* What would improve matches most, best first */}
+      {todo.length > 0 && (
+        <section className="card flex flex-col p-4" aria-label="Improve your matches">
+          <h2 className="m-0 text-base font-semibold">Improve your matches</h2>
+          <ul className="m-0 list-none p-0">
+            {todo.slice(0, 3).map((t) => (
+              <li key={t.label}>
+                <button
+                  type="button"
+                  onClick={() => (t.sheet === "resume" ? resumeRef.current?.click() : openSheet(t.sheet, t.field))}
+                  disabled={uploadingResume}
+                  className="flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 border-0 bg-transparent p-0 py-2 text-left"
+                >
+                  <span>
+                    <span className="block text-sm font-semibold text-[var(--color-primary)]">{t.label}</span>
+                    <span className="block text-xs text-[var(--color-text-secondary)]">{t.why}</span>
+                  </span>
+                  <span aria-hidden="true" className="text-lg text-[var(--color-text-tertiary)]">›</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {/* What the person wrote */}
+      <section className="card flex flex-col gap-4 p-4" aria-label="About you">
+        <SectionTitle title="About you" onEdit={() => openSheet("profile", "summary")} />
+        <p className={`m-0 whitespace-pre-line break-words text-sm ${summary ? "" : "text-[var(--color-text-tertiary)]"}`}>{summary || "No summary yet."}</p>
+        {skills.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {skills.map((t) => (
+              <span key={t} className="badge badge-neutral">{t}</span>
+            ))}
+          </div>
+        )}
+        {(user.portfolio_url || linkedin) && (
+          <div className="flex flex-col gap-1 text-sm">
+            {user.portfolio_url && (
+              <div>
+                <a href={user.portfolio_url} target="_blank" rel="noopener noreferrer" className="break-all font-semibold text-[var(--color-primary)]">
+                  {user.portfolio_url.replace(/^https:\/\/(www\.)?/, "").replace(/\/$/, "")}
+                </a>
+                <p role="status" className="m-0 text-xs text-[var(--color-text-secondary)]">
+                  {user.portfolio_notes
+                    ? "Read by AI. Used in your matches."
+                    : readingUntil
+                      ? "AI is reading this page…"
+                      : "We couldn't find work details on this page, so it doesn't affect your matches."}
+                </p>
+              </div>
+            )}
+            {linkedin && (
+              <a href={linkedin} target="_blank" rel="noopener noreferrer" className="font-semibold text-[var(--color-primary)]">
+                LinkedIn profile
+              </a>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Open to referrals (seeker opt-in, off by default) */}
@@ -289,10 +383,10 @@ export function ProfileView({
             <div className="text-sm font-semibold">Open to referrals</div>
             <div className="text-xs text-[var(--color-text-tertiary)]">
               {openToReferrals
-                ? "Givers can see an anonymous card for you"
+                ? "Professionals can find you and offer a referral"
                 : canOpenToReferrals
-                  ? "Hidden from givers"
-                  : "Upload a resume or add an About section to turn this on"}
+                  ? "Professionals can't find you"
+                  : "Upload a resume or write a summary to turn this on"}
             </div>
           </div>
           <button
@@ -304,7 +398,7 @@ export function ProfileView({
             onClick={() =>
               save(
                 { open_to_referrals: !openToReferrals },
-                !openToReferrals ? "You're open to referrals." : "You're hidden from givers."
+                !openToReferrals ? "You're open to referrals." : "Professionals can no longer find you."
               )
             }
             className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-60 ${
@@ -321,108 +415,19 @@ export function ProfileView({
 
         {openToReferrals && (
           <div className="rounded-[var(--radius-md)] bg-[var(--color-surface-secondary)] p-3">
-            <div className="text-overline mb-1">What givers see</div>
-            <div className="text-sm font-semibold">{user.job_title || "Your designation"}</div>
-            {cardSummary(user.anonymous_summary, [user.company, user.full_name]) && (
-              <p className="m-0 mt-1 text-sm text-[var(--color-text-secondary)]">
-                {cardSummary(user.anonymous_summary, [user.company, user.full_name])}
-              </p>
-            )}
-            {cardSkills(user.tags).length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {cardSkills(user.tags).map((s) => (
-                  <span key={s} className="badge badge-neutral">{s}</span>
-                ))}
-              </div>
-            )}
-            <div className="mt-2 text-xs text-[var(--color-text-secondary)]">
-              Name, photo, location and employer hidden
-            </div>
+            <p className="m-0 text-xs text-[var(--color-text-secondary)]">
+              They see your job title, summary and first five skills. Your name, photo, links and employer stay hidden.
+            </p>
           </div>
         )}
       </section>
 
-      {editing && (
-        <>
-          {/* Details */}
-          <section className="card flex flex-col gap-3 p-5">
-            <h2 className="text-overline m-0">Details</h2>
-            <form
-              className="grid grid-cols-1 gap-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                save({ full_name: fullName.trim(), job_title: jobTitle.trim() }, "Details saved.");
-              }}
-            >
-              <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--color-text-secondary)]">
-                Full name
-                <input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} required maxLength={80} />
-              </label>
-              <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--color-text-secondary)]">
-                Designation
-                <input
-                  className="input"
-                  value={jobTitle}
-                  onChange={(e) => setJobTitle(e.target.value)}
-                  placeholder="e.g. Senior Software Engineer"
-                  maxLength={80}
-                />
-              </label>
-              <div className="flex justify-end">
-                <button type="submit" disabled={busy} className="btn btn-primary btn-sm">
-                  {busy ? "Saving…" : "Save details"}
-                </button>
-              </div>
-            </form>
-          </section>
-
-          {/* What other members see before a referral is accepted */}
-          <section className="card flex flex-col gap-3 p-5">
-            <div>
-              <h2 className="text-overline m-0">Privacy</h2>
-              <p className="text-caption m-0">
-                Members see your job title and company. Your name is shown only when a referral between you is accepted, unless you turn it on here.
-              </p>
-            </div>
-            {(
-              [
-                ["showName", "Show my name", "Easier for people who know you to find you"],
-                ["showPhoto", "Show my photo", "Shown next to your job title"],
-                ...(verified ? [["aiRequests", "Requests picked by AI", "Anonymous candidates who fit a job at your company. Up to 3 a week"] as const] : []),
-              ] as const
-            ).map(([key, label, hint]) => {
-              const on = key === "aiRequests" ? user.visibility?.[key] !== false : user.visibility?.[key] === true;
-              return (
-                <div key={key} className="flex min-h-11 items-center justify-between gap-4">
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold">{label}</div>
-                    <div className="text-xs text-[var(--color-text-tertiary)]">{hint}</div>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={on}
-                    aria-label={label}
-                    disabled={busy}
-                    onClick={() => save({ visibility: { ...user.visibility, [key]: !on } })}
-                    className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-60 ${
-                      on ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"
-                    }`}
-                  >
-                    <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? "left-[22px]" : "left-0.5"}`} />
-                  </button>
-                </div>
-              );
-            })}
-          </section>
-
           {/* Resume (PRD A1): upload once, replace or delete at any time */}
-          <section className="card flex flex-col gap-3 p-5">
+          <section className="card flex flex-col gap-3 p-4">
             <div>
-              <h2 className="text-overline m-0">Resume</h2>
+              <h2 className="m-0 text-base font-semibold">Resume</h2>
               <p className="text-caption m-0">
-                Used to write your job-fit analysis and anonymous candidate card. Givers never see your name or
-                resume unless you choose to share them. Delete anytime.
+                Used to match you with jobs and to write your summary. Professionals don&apos;t see it. Delete it anytime.
               </p>
             </div>
 
@@ -486,42 +491,90 @@ export function ProfileView({
             }
           />
 
-          {/* Referral details: target roles, notice period, where you are right now */}
-          <SeekerDetails showVerification={false} />
+          {/* Job search */}
+          <section className="card flex flex-col gap-2 p-4" aria-label="Your job search">
+            <SectionTitle title="Your job search" onEdit={() => openSheet("job")} />
+            <p className="m-0 text-sm">
+              {targetRoles.length > 0 ? targetRoles.join(", ") : <span className="text-[var(--color-text-tertiary)]">No target roles yet.</span>}
+            </p>
+            {(user.notice_period || activelyLooking) && (
+              <p className="m-0 text-xs text-[var(--color-text-secondary)]">
+                {[activelyLooking ? "Actively looking" : null, user.notice_period ? NOTICE_LABEL[user.notice_period] : null].filter(Boolean).join(" · ")}
+              </p>
+            )}
+          </section>
 
-          {/* Locations (optional) */}
-          <section className="card flex flex-col gap-4 p-5">
+          {/* What other members see before a referral is accepted */}
+          <section className="card flex flex-col gap-3 p-4">
             <div>
-              <h2 className="text-overline m-0">Locations</h2>
-              <p className="text-caption m-0">Optional. Used for nearby features.</p>
+              <h2 className="m-0 text-base font-semibold">Privacy</h2>
+              <p className="text-caption m-0">
+                Members see your job title and company. Your name is shown only when a referral between you is accepted, unless you turn it on here.
+              </p>
             </div>
-
-            <div className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[var(--color-surface-secondary)] px-3 py-2.5">
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-[var(--color-text-secondary)]">Home</div>
-                <div className="truncate text-sm">
-                  {user.home_name || (user.home_lat != null ? "Current location" : "Not set")}
+            {(
+              [
+                ["showName", "Show my name", "Easier for people who know you to find you"],
+                ["showPhoto", "Show my photo", "Shown next to your job title"],
+                ...(verified ? [["aiRequests", "Requests picked by AI", "Anonymous candidates who fit a job at your company. Up to 3 a week"] as const] : []),
+              ] as const
+            ).map(([key, label, hint]) => {
+              const on = key === "aiRequests" ? user.visibility?.[key] !== false : user.visibility?.[key] === true;
+              return (
+                <div key={key} className="flex min-h-11 items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold">{label}</div>
+                    <div className="text-xs text-[var(--color-text-tertiary)]">{hint}</div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={on}
+                    aria-label={label}
+                    disabled={busy}
+                    onClick={() => save({ visibility: { ...user.visibility, [key]: !on } })}
+                    className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-60 ${
+                      on ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"
+                    }`}
+                  >
+                    <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? "left-[22px]" : "left-0.5"}`} />
+                  </button>
                 </div>
-              </div>
-              <button type="button" onClick={useCurrentLocation} disabled={busy} className="btn btn-secondary btn-sm shrink-0">
-                Use current location
+              );
+            })}
+          </section>
+
+      {sheet === "profile" && (
+        <EditProfileSheet
+          user={user}
+          focus={editField}
+          photo={
+            <div className="flex items-center gap-4">
+              <ProfilePhoto user={user} className="h-16 w-16 text-2xl" />
+              <button type="button" onClick={() => fileRef.current?.click()} disabled={busy} className="btn btn-secondary btn-sm">
+                {busy ? "Uploading…" : user.profile_photo_url ? "Change photo" : "Add photo"}
               </button>
             </div>
-
-            <div className="flex flex-col gap-1.5">
-              <div className="text-xs font-semibold text-[var(--color-text-secondary)]">Workplace</div>
-              <LocationAutocomplete
-                value={officeQuery}
-                placeholder="Search your office or tech park"
-                onChange={setOfficeQuery}
-                onSelect={(sel) => {
-                  setOfficeQuery(sel.name);
-                  save({ office_lat: sel.lat, office_lng: sel.lng, office_name: sel.name }, "Workplace saved.");
-                }}
-              />
-            </div>
-          </section>
-        </>
+          }
+          onDirtyChange={onDirtyChange}
+          onClose={() => closeSheet()}
+          onSave={saveProfile}
+        />
+      )}
+      {sheet === "job" && (
+        <EditorSheet title="Your job search" closeLabel="Close" onClose={() => closeSheet()}>
+          <div onChange={() => onDirtyChange(true)}>
+            <SeekerDetails
+              showVerification={false}
+              onSaved={(p) => {
+                setUser((u) => ({ ...u, ...p }) as User);
+                closeSheet(true);
+                setNotice({ kind: "ok", text: "Job search saved." });
+                window.scrollTo({ top: 0 });
+              }}
+            />
+          </div>
+        </EditorSheet>
       )}
 
       {/* Footer links */}
@@ -536,6 +589,33 @@ export function ProfileView({
         </Link>
       </div>
 
+    </div>
+  );
+}
+
+function ProfilePhoto({ user, className }: { user: User; className: string }) {
+  return user.profile_photo_url ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={user.profile_photo_url} alt="" referrerPolicy="no-referrer" className={`${className} rounded-2xl border border-[var(--color-border)] object-cover`} />
+  ) : (
+    <span className={`${className} flex items-center justify-center rounded-2xl border border-[var(--color-border)] bg-[var(--color-primary-subtle)] font-bold text-[var(--color-primary)]`}>
+      {(user.full_name || "?").charAt(0).toUpperCase()}
+    </span>
+  );
+}
+
+function SectionTitle({ title, onEdit }: { title: string; onEdit: () => void }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <h2 className="m-0 text-base font-semibold">{title}</h2>
+      <button
+        type="button"
+        onClick={onEdit}
+        aria-label={`Edit ${title.toLowerCase()}`}
+        className="min-h-9 cursor-pointer border-none bg-transparent p-0 text-sm font-semibold text-[var(--color-primary)]"
+      >
+        Edit
+      </button>
     </div>
   );
 }

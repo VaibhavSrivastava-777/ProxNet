@@ -4,7 +4,7 @@ import { signOut } from "next-auth/react";
 
 export function BlockedUserScreen() {
   return (
-    <main className="main-content flex flex-col items-center justify-center min-h-[calc(100vh-var(--nav-height))] p-6 text-center bg-[var(--color-background)] animate-fadeIn">
+    <main className="blocked-notice main-content flex flex-col items-center justify-center min-h-[calc(100vh-var(--nav-height))] p-6 text-center bg-[var(--color-background)] animate-fadeIn">
       <div className="max-w-md w-full bg-[var(--color-surface)] border border-[var(--color-error)]/20 p-8 rounded-2xl shadow-lg">
         <div className="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-6">
           <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-8 h-8">

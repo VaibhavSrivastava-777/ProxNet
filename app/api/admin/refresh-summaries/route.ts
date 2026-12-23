@@ -31,7 +31,7 @@ export async function POST(request: Request) {
   const supabase = createAdminClient();
   let query = supabase
     .from("users")
-    .select("id, full_name, company, job_title, tags, about, professional_bio, resume_text")
+    .select("*")
     .eq("is_active", true)
     .eq("is_blocked", false)
     .order("id", { ascending: true })

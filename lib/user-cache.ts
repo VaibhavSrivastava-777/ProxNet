@@ -13,7 +13,10 @@ import type { User } from "./types";
 const TTL_MS = 20_000;
 const MAX_ENTRIES = 500;
 
-const cache = new Map<string, { at: number; user: User }>();
+// On globalThis because pages and API routes are bundled separately: with a module variable each had its own copy,
+// and clearing one after a save left the other out of date.
+const holder = globalThis as unknown as { __proxnetUserCache?: Map<string, { at: number; user: User }> };
+const cache = (holder.__proxnetUserCache ??= new Map());
 
 export function getCachedUser(id: string): User | null {
   const entry = cache.get(id);
