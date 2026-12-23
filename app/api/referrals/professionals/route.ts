@@ -1,3 +1,4 @@
+import { seekersHiddenFrom } from "@/lib/referral-broadcast";
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { connection, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
@@ -61,7 +62,9 @@ export async function GET(request: Request) {
   // Matching runs on the redacted text, so searching an employer name finds nothing and reveals nothing.
   const companyNames = (await getCompanyDirectory()).map((c) => c.name);
 
+  const hiddenFromUs = await seekersHiddenFrom(supabase, user.id);
   const results = (people ?? [])
+    .filter((p) => !hiddenFromUs.has(p.id))
     .filter((p) => normalizeCompany(p.company) !== myCompany)
     .map((p) => {
       const identifiers = [p.company, p.full_name, ...companyNames];

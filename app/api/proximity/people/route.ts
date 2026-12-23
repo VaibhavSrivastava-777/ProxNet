@@ -1,3 +1,4 @@
+import { publicName } from "@/lib/name-visibility";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -181,7 +182,7 @@ function isBotOrAiUser(u: any): boolean {
 
       nearbyPeople.push({
         id: u.id,
-        full_name: u.full_name || null,
+        full_name: publicName(u),
         anonymous_name: u.anonymous_name || `Neighbour-${u.id.slice(0, 4)}`,
         job_title: u.job_title.trim(),
         company: u.company.trim(),
@@ -189,8 +190,7 @@ function isBotOrAiUser(u: any): boolean {
         professional_bio: (u as any).professional_bio || null,
         tags: u.tags || [],
         profile_digest: digest || (u as any).profile_digest || null,
-        resume_text: (u as any).resume_text ? (u as any).resume_text.slice(0, 1500) : null,
-        help_offers: (Array.isArray(u.help_offers) && u.help_offers.length > 0) ? u.help_offers : (digest.help_offers || []),
+                help_offers: (Array.isArray(u.help_offers) && u.help_offers.length > 0) ? u.help_offers : (digest.help_offers || []),
         tinkering_with: (Array.isArray(u.tinkering_with) && u.tinkering_with.length > 0) ? u.tinkering_with : (digest.tinkering_with || []),
         ask_me_about: (Array.isArray(u.ask_me_about) && u.ask_me_about.length > 0) ? u.ask_me_about : (digest.ask_me_about || []),
         quick_chat_preference: personQuickChat,
@@ -258,7 +258,7 @@ function isBotOrAiUser(u: any): boolean {
 
       nearbyPeople.push({
         id: u.id,
-        full_name: u.full_name || null,
+        full_name: publicName(u),
         anonymous_name: u.anonymous_name || `Neighbour-${u.id.slice(0, 4)}`,
         job_title: title && title !== "null" ? title : "Professional",
         company: comp && comp !== "null" ? comp : "Nearby Company",
@@ -266,8 +266,7 @@ function isBotOrAiUser(u: any): boolean {
         professional_bio: (u as any).professional_bio || null,
         tags: u.tags || [],
         profile_digest: digest || (u as any).profile_digest || null,
-        resume_text: (u as any).resume_text ? (u as any).resume_text.slice(0, 1500) : null,
-        help_offers: (Array.isArray(u.help_offers) && u.help_offers.length > 0) ? u.help_offers : (digest.help_offers || []),
+                help_offers: (Array.isArray(u.help_offers) && u.help_offers.length > 0) ? u.help_offers : (digest.help_offers || []),
         tinkering_with: (Array.isArray(u.tinkering_with) && u.tinkering_with.length > 0) ? u.tinkering_with : (digest.tinkering_with || []),
         ask_me_about: (Array.isArray(u.ask_me_about) && u.ask_me_about.length > 0) ? u.ask_me_about : (digest.ask_me_about || []),
         quick_chat_preference: personQuickChat,

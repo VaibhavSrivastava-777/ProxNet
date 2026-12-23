@@ -43,6 +43,15 @@ export interface DailyDigestReport {
   };
   /** Companies members asked about ("Notify me") that have no verified professional yet. */
   coverageGaps: Array<{ company: string; interested: number }>;
+  /** Work-email verification over the last 7 days, in people. Null until the onboarding_events table exists. */
+  verification: {
+    saw: number;
+    startedTyping: number;
+    codeSent: number;
+    confirmed: number;
+    skipped: number;
+    problems: Array<{ label: string; people: number }>;
+  } | null;
   members: {
     newSignups: number;
     newSignupList: Array<{ name: string; title: string; company: string }>;
@@ -90,6 +99,42 @@ export function getPreviousDayIstBounds(referenceDate = new Date()): {
     endIstIso: new Date(Date.UTC(yYear, yMonth, yDate, 23, 59, 59, 999)).toISOString().replace("Z", "+05:30"),
     startUtcIso: startUtc.toISOString(),
     endUtcIso: endUtc.toISOString(),
+  };
+}
+
+const PROBLEM_LABEL: Record<string, string> = {
+  personal_email: "Typed a personal email",
+  invalid: "Typed an invalid address",
+  wrong_domain: "Used a different company's address",
+  taken: "Address already used by another account",
+  rate_limited: "Asked for too many codes",
+  send_failed: "The code email could not be sent",
+  wrong_code: "Entered a wrong code",
+  too_many_attempts: "Ran out of attempts",
+  expired: "Code expired",
+  company_mismatch: "Company name refused",
+  no_code_entered: "Code sent, never entered",
+};
+
+/** Counts people, not events, so someone who retries is counted once per step. */
+export function summariseVerification(rows: Array<{ user_id: string; step: string; detail: string | null }>): NonNullable<DailyDigestReport["verification"]> {
+  const people = (...steps: string[]) => new Set(rows.filter((r) => steps.includes(r.step)).map((r) => r.user_id));
+  const confirmed = people("email_confirmed");
+  const codeSent = people("code_sent");
+  const problems = new Map<string, Set<string>>();
+  const add = (key: string, userId: string) => problems.set(key, (problems.get(key) ?? new Set()).add(userId));
+  for (const r of rows) if (r.step.endsWith("_failed")) add(r.detail ?? "other", r.user_id);
+  for (const id of codeSent) if (!confirmed.has(id) && !rows.some((r) => r.user_id === id && r.step === "confirm_failed")) add("no_code_entered", id);
+  return {
+    saw: new Set([...people("verify_seen", "verify_typing"), ...codeSent, ...confirmed]).size,
+    startedTyping: new Set([...people("verify_typing", "code_failed"), ...codeSent, ...confirmed]).size,
+    codeSent: new Set([...codeSent, ...confirmed]).size,
+    confirmed: confirmed.size,
+    skipped: [...people("verify_skipped")].filter((id) => !confirmed.has(id)).length,
+    problems: [...problems.entries()]
+      .map(([k, ids]) => ({ label: PROBLEM_LABEL[k] ?? "Another problem", people: ids.size }))
+      .sort((a, b) => b.people - a.people)
+      .slice(0, 5),
   };
 }
 
@@ -220,6 +265,15 @@ export async function generateDailyAdminDigestData(
   }
   const coverageGaps = Array.from(gapAgg.values()).sort((a, b) => b.interested - a.interested).slice(0, 5);
 
+  // 5b. VERIFICATION: where people stop, over 7 days (one day is too few people to read).
+  const { data: steps, error: stepsErr } = await supabase
+    .from("onboarding_events")
+    .select("user_id, step, detail")
+    .gte("created_at", new Date(now - 7 * DAY_MS).toISOString())
+    .order("created_at", { ascending: false })
+    .limit(20000);
+  const verification = stepsErr ? null : summariseVerification(steps ?? []);
+
   // 6. MEMBERS: new signups yesterday.
   const { data: signups } = await supabase
     .from("users")
@@ -253,6 +307,7 @@ export async function generateDailyAdminDigestData(
     health,
     supply,
     coverageGaps,
+    verification,
     members: {
       newSignups: (signups ?? []).length,
       newSignupList: (signups ?? []).slice(0, 8).map((u) => ({

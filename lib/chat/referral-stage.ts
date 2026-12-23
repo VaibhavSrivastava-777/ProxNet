@@ -3,7 +3,10 @@
 type RoleRef = { title: string; location: string | null; url: string | null };
 
 /** Sent only to the referrer: the job asked about and the fit, or the best fits when no job was named. */
-export type ReferralContext = { job: RoleRef | null; fit: number | null; roles: (RoleRef & { fit: number })[] };
+export type ReferralContext = { job: RoleRef | null; fit: number | null; roles: (RoleRef & { fit: number })[];
+  /** Set when AI sent the request from an anonymous broadcast: why it picked this job, and the anonymous card. */
+  ai?: { reason: string; summary: string | null; skills: string[] };
+};
 
 export type ChatReferral = {
   id: string;

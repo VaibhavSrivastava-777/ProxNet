@@ -1,3 +1,5 @@
+import { convertStoredWorkEmails } from "@/lib/work-email-fingerprint";
+import { ONBOARDING_EVENT_DAYS } from "@/lib/onboarding-events";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notify } from "@/lib/referrals";
@@ -98,5 +100,19 @@ async function handle(request: Request) {
     reminded += 1;
   }
 
-  return NextResponse.json({ reminded });
+  // Privacy clean-up: no plain work address stays in the database, and old onboarding steps are removed.
+  let workEmails: { users: number; codes: number; failed: number } | { error: string };
+  try {
+    workEmails = await convertStoredWorkEmails(supabase);
+  } catch (err) {
+    console.error("Work email clean-up failed:", err);
+    workEmails = { error: "failed" };
+  }
+  const { error: eventsErr } = await supabase
+    .from("onboarding_events")
+    .delete()
+    .lt("created_at", new Date(now - ONBOARDING_EVENT_DAYS * 24 * HOUR).toISOString());
+  if (eventsErr) console.error("Onboarding step clean-up failed:", eventsErr.message);
+
+  return NextResponse.json({ reminded, workEmails });
 }

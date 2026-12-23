@@ -1,3 +1,4 @@
+import { seekersHiddenFrom } from "@/lib/referral-broadcast";
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { fitFor } from "@/lib/fit/score";
 import { connection, NextResponse } from "next/server";
@@ -112,7 +113,9 @@ export async function POST(request: Request) {
   // Employer and personal names never reach givers: the seeker's own company and name, and every known company.
   const companyNames = (await getCompanyDirectory()).map((c) => c.name);
 
+  const hiddenFromUs = await seekersHiddenFrom(supabase, user.id);
   const visible = (people ?? [])
+    .filter((p) => !hiddenFromUs.has(p.id))
     .filter((p) => normalizeCompany(p.company) !== myCompany)
     .filter((p) => !offeredIds.has(p.id));
 

@@ -1,3 +1,4 @@
+import { publicName } from "@/lib/name-visibility";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -17,13 +18,13 @@ export async function GET(request: Request) {
   const supabase = createAdminClient();
 
   try {
-    // 1. Search database for real active users matching company, job title, or name
+    // 1. Search database for real active users matching company or job title (names can be hidden)
     const { data: dbMatches, error: dbError } = await supabase
       .from("users")
-      .select("id, job_title, company, full_name")
+      .select("id, job_title, company, full_name, visibility")
       .eq("is_active", true)
       .neq("id", user.id)
-      .or(`company.ilike.%${query}%,job_title.ilike.%${query}%,full_name.ilike.%${query}%`)
+      .or(`company.ilike.%${query}%,job_title.ilike.%${query}%`)
       .limit(3);
 
     if (dbError) {
@@ -36,7 +37,7 @@ export async function GET(request: Request) {
           id: m.id,
           job_title: m.job_title,
           company: m.company,
-          full_name: m.full_name,
+          full_name: publicName(m),
           isSimulated: false,
         })),
       });

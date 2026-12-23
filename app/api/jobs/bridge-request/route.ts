@@ -1,3 +1,4 @@
+import { publicName } from "@/lib/name-visibility";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -25,7 +26,7 @@ export async function GET(request: Request) {
   if (company) {
     const { data: alumniData } = await supabase
       .from("users")
-      .select("id, full_name, first_name, last_name, job_title, company, about")
+      .select("id, full_name, visibility, job_title, company, about")
       .or(`company.ilike.%${company}%,about.ilike.%${company}%`)
       .neq("id", user.id)
       .limit(5);
@@ -33,7 +34,7 @@ export async function GET(request: Request) {
     if (alumniData) {
       potentialAlumni = alumniData.map((u) => ({
         id: u.id,
-        name: u.first_name ? `${u.first_name} ${u.last_name?.[0] || ""}.` : u.full_name || "Network Peer",
+        name: publicName(u) || "Network Peer",
         title: u.job_title || "Verified Member",
         company: u.company || company,
       }));

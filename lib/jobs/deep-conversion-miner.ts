@@ -1,3 +1,4 @@
+import { publicName } from "@/lib/name-visibility";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { discoverCompetitorsForCompany } from "@/lib/competitors/discover-competitors";
 import { isSameCompany, isJobEligible, cleanJobTitle, normalizeJobTitle, normalizeJobUrl } from "@/lib/jobs/job-filters";
@@ -691,7 +692,7 @@ export async function resolveConnector(
   const supabase = createAdminClient();
   const { data: users } = await supabase
     .from("users")
-    .select("id, full_name, company, job_title, email")
+    .select("id, full_name, visibility, company, job_title")
     .eq("is_active", true);
 
   const insider = (users || []).find(u => {
@@ -713,16 +714,17 @@ export async function resolveConnector(
 
   if (insider) {
     const roleRef = candidateContext?.currentRole ? `in ${candidateContext.currentRole}` : "in your domain";
-    const note = `Hi ${insider.full_name.split(" ")[0]}, fellow ProxNet member here! I noticed the ${targetJobTitle} opening at ${insider.company}. With my background ${roleRef}, I'd value your insider perspective or quick advice on the team.`;
+    const shownName = publicName(insider);
+    const note = `Hi ${shownName?.split(" ")[0] ?? "there"}, fellow ProxNet member here! I noticed the ${targetJobTitle} opening at ${insider.company}. With my background ${roleRef}, I'd value your insider perspective or quick advice on the team.`;
     return {
       type: "proxnet",
-      name: insider.full_name,
+      name: shownName ?? "ProxNet member",
       role: insider.job_title,
       proxnetUserId: insider.id,
       linkedinSearchUrl,
       linkedinAlumniUrl,
       outreachMessage: note,
-      connectionPath: `ProxNet Verified Insider: ${insider.full_name} (${insider.job_title} @ ${insider.company})`
+      connectionPath: `ProxNet Verified Insider: ${shownName ?? "ProxNet member"} (${insider.job_title} @ ${insider.company})`
     };
   }
 

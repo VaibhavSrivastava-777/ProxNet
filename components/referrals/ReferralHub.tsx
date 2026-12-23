@@ -3,6 +3,7 @@
 import { ReferralContextCard } from "@/components/referrals/ReferralContextCard";
 import type { ReferralContext } from "@/lib/chat/referral-stage";
 import { nextAction, reminderAvailability, stageClock } from "@/lib/referral-next-actions";
+import { BroadcastCard } from "@/components/referrals/BroadcastCard";
 import { ReferralDetailsPrompt } from "@/components/referrals/ReferralDetailsPrompt";
 import { CompanyPendingPrompt } from "@/components/referrals/CompanyPendingPrompt";
 import { ProfessionalList } from "@/components/referrals/ProfessionalCard";
@@ -25,7 +26,7 @@ const MAX_ROLE_TEXT = 4000;
 type Company = { key: string; name: string; count: number; verifiedCount: number; domain: string | null };
 type Giver = {
   id: string;
-  name: string;
+  name: string | null;
   title: string | null;
   photo: string | null;
   verified: boolean;
@@ -63,6 +64,8 @@ type Req = {
   role_title?: string | null;
   note?: string | null;
   context?: ReferralContext | null;
+  /** Sent by AI from an anonymous broadcast. */
+  byAi?: boolean;
   remindersMuted?: boolean;
   stageSince?: string | null;
   expiresAt?: string | null;
@@ -310,6 +313,14 @@ export function ReferralHub({ hasResume = true }: { hasResume?: boolean }) {
 
       {visited.has("jobs") && (
         <KeepAlive active={tab === "jobs"}>
+          <BroadcastCard
+            refreshKey={ticks.jobs}
+            onChanged={() => {
+              loadHub();
+              // Jobs AI has just asked about leave the list below.
+              setTicks((t) => ({ ...t, jobs: t.jobs + 1 }));
+            }}
+          />
           <MatchesFeed
             refreshKey={ticks.jobs}
             onOpenActivity={() => setTab("activity")}
@@ -895,7 +906,7 @@ function RequestList({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold break-words">
-                    {role === "giver" ? `${otherName} wants a referral` : `Referral from ${otherName}`}
+                    {role === "giver" ? `${r.byAi && !other?.full_name ? "An anonymous candidate" : otherName} wants a referral` : `Referral from ${otherName}`}
                   </span>
                   <VerificationBadge verified={isWorkEmailFresh(other?.work_email_verified_at)} />
                 </div>
@@ -903,6 +914,7 @@ function RequestList({
                   <div className="text-xs text-[var(--color-text-secondary)] break-words">{other.job_title}</div>
                 )}
                 <div className="text-xs text-[var(--color-text-secondary)] break-words">{r.company}</div>
+                {r.byAi && role === "seeker" && <span className="badge badge-neutral mt-1 inline-block">Sent anonymously by AI</span>}
               </div>
               <span className="shrink-0 text-xs font-semibold text-[var(--color-text-secondary)]">
                 {STATUS_TEXT[r.status]}

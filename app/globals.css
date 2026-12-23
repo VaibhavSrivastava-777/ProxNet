@@ -1019,3 +1019,8 @@ input[type="range"]::-moz-range-thumb {
   from { width: 0; }
   to { width: 100%; }
 }
+
+/* While someone is confirming their work email, the reminder banner must not cover the form. */
+html[data-confirming-work] .profile-reminder {
+  display: none;
+}

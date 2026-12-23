@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { WORK_CODE_ADDRESS_KEY } from "@/lib/onboarding-track";
 
 type Gap = { key: string; label: string };
 
@@ -11,6 +12,16 @@ const CHECKED_KEY = "referral_readiness_checked";
  * Shown once per browser session after sign-in when the profile is missing what referrals need
  * (summary, resume, verified company). The API also writes an in-app notification for the same gap.
  */
+/** Places where a pop-up would cover what the person came to do: their profile, a chat, or typing a code. */
+function wouldInterrupt(): boolean {
+  if (/^\/(profile|jobs\/chat|login)/.test(window.location.pathname)) return true;
+  try {
+    return localStorage.getItem(WORK_CODE_ADDRESS_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function ReferralReadinessPrompt() {
   const [gaps, setGaps] = useState<Gap[] | null>(null);
 
@@ -24,7 +35,7 @@ export function ReferralReadinessPrompt() {
     fetch("/api/referrals/readiness", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
-        if (cancelled || !json) return;
+        if (cancelled || !json || wouldInterrupt()) return;
         try {
           sessionStorage.setItem(CHECKED_KEY, "1");
         } catch {

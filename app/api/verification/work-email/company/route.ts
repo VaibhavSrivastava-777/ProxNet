@@ -1,3 +1,4 @@
+import { recordOnboardingStep } from "@/lib/onboarding-events";
 import { after, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { setVerifiedCompany } from "@/lib/work-email";
@@ -15,7 +16,11 @@ export async function POST(request: Request) {
   const origin = new URL(request.url).origin;
   const body = await request.json().catch(() => ({}));
   const result = await setVerifiedCompany(user.id, body?.company);
-  if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+  if (!result.ok) {
+    after(() => recordOnboardingStep(user.id, "company_failed", result.problem ?? "other"));
+    return NextResponse.json({ error: result.error, problem: result.problem }, { status: result.status });
+  }
+  after(() => recordOnboardingStep(user.id, "company_named"));
   invalidateCachedUser(user.id);
   await alertAnalysesForNewInsider(result.company, user.id).catch((err) => console.error("Insider alert failed:", err));
   const company = result.company;

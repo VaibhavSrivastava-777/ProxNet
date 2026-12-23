@@ -1,3 +1,4 @@
+import { publicName, referralRevealsNames } from "@/lib/name-visibility";
 import { isWorkEmailFresh } from "@/lib/work-email-freshness";
 import { connection } from "next/server";
 import { after, NextResponse } from "next/server";
@@ -13,6 +14,10 @@ import { lastManualReminder } from "@/lib/referral-next-actions";
 
 const REQUEST_COLUMNS =
   "id, seeker_id, giver_id, company, status, thread_id, referral_link, created_at, accepted_at, posted_at, completed_at, direction, role_title, note, nudges_muted_by, nudged_stages";
+
+/** A seeker between jobs can also show their name to professionals only (PRD H9). */
+const seekerName = (p: { full_name?: string | null; visibility?: any; show_name_to_verified?: boolean | null } | null) =>
+  p?.show_name_to_verified ? p.full_name?.trim() || null : publicName(p);
 
 /** My requests as seeker, and requests waiting on me as giver. */
 export async function GET() {
@@ -69,23 +74,38 @@ export async function GET() {
   const { data: people } = personIds.length
     ? await supabase
         .from("users")
-        .select("id, full_name, job_title, company, work_email_verified_at, show_name_to_verified")
+        .select("id, full_name, visibility, job_title, company, work_email_verified_at, show_name_to_verified")
         .in("id", personIds)
     : { data: [] as any[] };
   const byId = new Map((people ?? []).map((p) => [p.id, p]));
 
-  // Until an offer is accepted, neither side sees the other's name (PRD v2, L0 anonymity).
+  // Until a referral is accepted, neither side sees the other's name unless that person chose to show it.
+  // Requests AI sent from an anonymous broadcast never show a name before that, whatever the person's settings.
+  const { data: viaAi, error: viaAiErr } = await supabase
+    .from("referral_requests")
+    .select("id")
+    .or(`seeker_id.eq.${user.id},giver_id.eq.${user.id}`)
+    .not("broadcast_id", "is", null)
+    .limit(1000);
+  const aiIds = new Set((viaAi ?? []).map((r) => r.id));
+  // If this cannot be read, treat everything as anonymous, unless the column simply does not exist yet.
+  const allAnonymous = !!viaAiErr && viaAiErr.code !== "42703";
+
   const withPeople = (r: any) => {
-    let seeker = byId.get(r.seeker_id) ?? null;
-    let giver = byId.get(r.giver_id) ?? null;
-    const preAccept = r.direction === "giver_initiated" && ["offered", "declined", "expired"].includes(r.status);
-    if (preAccept) {
-      // A between-jobs seeker may show their name to verified givers before accept (PRD H9).
-      if (r.giver_id === user.id) {
-        seeker = seeker ? { ...seeker, full_name: seeker.show_name_to_verified ? seeker.full_name : null } : null;
-      }
-      if (r.seeker_id === user.id) giver = giver ? { ...giver, full_name: null } : null;
+    const reveal = referralRevealsNames(r);
+    const byAi = aiIds.has(r.id);
+    const view = (id: string, name: (p: any) => string | null) => {
+      const p = byId.get(id);
+      if (!p) return null;
+      const { visibility: _visibility, show_name_to_verified: _showToVerified, ...rest } = p;
+      return { ...rest, full_name: reveal || id === user.id ? p.full_name : name(p) };
+    };
+    let seeker = view(r.seeker_id, byAi || allAnonymous ? () => null : seekerName);
+    if (seeker && !reveal && r.seeker_id !== user.id) {
+      // Their employer is not shown either, and an id would let someone look them up in the company list.
+      seeker = { ...seeker, company: null, ...(byAi || allAnonymous ? { id: null } : {}) };
     }
+    const giver = view(r.giver_id, publicName);
     // Expose a yes/no for this viewer, not the list of user ids.
     const { nudges_muted_by, nudged_stages, ...rest } = r;
     // When the current stage began, and when an unanswered offer lapses (the only stage that expires).
@@ -95,6 +115,8 @@ export async function GET() {
       r.status === "offered" ? new Date(new Date(r.created_at).getTime() + OFFER_EXPIRY_DAYS * 24 * 60 * 60 * 1000).toISOString() : null;
     return {
       ...rest,
+      ...(seeker && seeker.id === null ? { seeker_id: null } : {}),
+      byAi,
       seeker,
       giver,
       remindersMuted: (nudges_muted_by ?? []).includes(user.id),
@@ -140,7 +162,7 @@ export async function POST(request: Request) {
 
   const { data: me } = await supabase
     .from("users")
-    .select("wallet, full_name, work_email_verified_at, resume_url, resume_text")
+    .select("wallet, full_name, visibility, job_title, show_name_to_verified, work_email_verified_at, resume_url, resume_text")
     .eq("id", user.id)
     .single();
   // Unverified professionals can request referrals. Only verified ones can accept (see accept route).
@@ -220,7 +242,7 @@ export async function POST(request: Request) {
     await notify(
       giverId,
       "Referral request",
-      `${me?.full_name || "A professional"} asked for a referral${role ? ` for ${role}` : ""} at ${giver.company.trim()}.${fit}`,
+      `${seekerName(me) ?? (me?.job_title?.trim() ? `Someone (${me.job_title.trim()})` : "Someone")} asked for a referral${role ? ` for ${role}` : ""} at ${giver.company.trim()}.${fit}`,
       "/referrals"
     );
   });

@@ -30,7 +30,7 @@ export default function PrivacyPolicyPage() {
             <span className="text-[var(--color-accent)]">🛡️</span> Privacy Policy
           </h1>
           <p className="text-caption text-[var(--color-text-secondary)] mt-2 m-0">
-            Last Updated: July 15, 2026
+            Last Updated: December 22, 2026
           </p>
         </div>
 
@@ -72,7 +72,7 @@ export default function PrivacyPolicyPage() {
           <section>
             <h2 className="text-h3 font-bold text-[var(--color-primary)] m-0 mb-3">3. Data Sharing & Privacy Controls</h2>
             <p className="m-0">
-              ProxNet does <strong>not</strong> sell, trade, or rent your personal information to third parties. We provide robust controls allowing you to hide your name, company, or profile photo from proximity listings, keeping you anonymous until you explicitly decide to reveal your profile to a match.
+              ProxNet does <strong>not</strong> sell, trade, or rent your personal information to third parties. Other members see your job title and company. Your name is hidden from them until a referral between you is accepted, unless you turn on &ldquo;Show my name&rdquo; in your profile. Your photo is hidden unless you turn it on. Anything you post under your own name, such as an event or a comment, shows your name.
             </p>
           </section>
 
@@ -113,6 +113,47 @@ export default function PrivacyPolicyPage() {
               </li>
               <li>
                 <strong>Links we read:</strong> we fetch only the public web page at the link you give us. We do not crawl job boards.
+              </li>
+            </ul>
+          </section>
+
+          <section id="work-email">
+            <h2 className="text-h3 font-bold text-[var(--color-primary)] m-0 mb-3">6. Work Email Verification</h2>
+            <p className="m-0 mb-3">Verifying is optional. It is needed only to refer other people.</p>
+            <ul className="list-disc pl-5 flex flex-col gap-2 m-0">
+              <li>
+                <strong>What we do with your address:</strong> we use it to send a one-time code. We do not save it. We keep your company&apos;s domain, the date you verified, and a scrambled fingerprint of the address that stops it being used for a second account and cannot be turned back into the address.
+              </li>
+              <li>
+                <strong>On your device:</strong> while a code is valid, your own device remembers the address so you can return to the code step. It is cleared once you verify, or the next time you open that step after the code expires.
+              </li>
+              <li>
+                <strong>Your employer:</strong> we do not contact them. The code email arrives in your work inbox, so your company may be able to see it there.
+              </li>
+              <li>
+                <strong>Delivery:</strong> our email provider, Resend, sends the message and may keep its own delivery record for a limited time.
+              </li>
+              <li>
+                <strong>Steps we count:</strong> we record which verification steps you reach and the type of any error, to find where people get stuck. This never includes your address or code, and is deleted after 90 days.
+              </li>
+            </ul>
+          </section>
+
+          <section id="anonymous-broadcast">
+            <h2 className="text-h3 font-bold text-[var(--color-primary)] m-0 mb-3">7. Anonymous Broadcast</h2>
+            <p className="m-0 mb-3">Off unless you start it. It ends after 14 days, or whenever you stop it.</p>
+            <ul className="list-disc pl-5 flex flex-col gap-2 m-0">
+              <li>
+                <strong>What it does:</strong> our AI compares your profile with open jobs and sends referral requests for you to verified professionals at those companies. While it is on, verified professionals can also find your anonymous card and offer you a referral.
+              </li>
+              <li>
+                <strong>What they see:</strong> your job title, skills, an anonymous summary, and how well you fit the job. Not your name, photo, employer, resume or contact details. If a professional accepts, a chat opens and they see your name.
+              </li>
+              <li>
+                <strong>Who never receives it:</strong> people at your current employer, and at any company you ask us to leave out.
+              </li>
+              <li>
+                <strong>AI processing:</strong> your job title, target roles, skills and anonymous summary are sent to our AI provider, Anthropic, with the job descriptions. Your name and resume are not.
               </li>
             </ul>
           </section>

@@ -1,3 +1,5 @@
+import { publicName } from "@/lib/name-visibility";
+import { publicPhotoUrl } from "@/lib/photo-visibility";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -436,7 +438,7 @@ export async function GET(request: Request) {
   if (user.home_lat && user.home_lng && user.office_lat && user.office_lng) {
     const { data: allUsers } = await supabase
       .from("users")
-      .select("id, full_name, company, job_title, profile_photo_url, home_lat, home_lng, office_lat, office_lng")
+      .select("id, full_name, visibility, company, job_title, profile_photo_url, home_lat, home_lng, office_lat, office_lng")
       .neq("id", user.id)
       .not("home_lat", "is", null)
       .not("office_lat", "is", null);
@@ -453,8 +455,8 @@ export async function GET(request: Request) {
               id: u.id,
               company: u.company,
               job_title: u.job_title,
-              full_name: u.full_name,
-              profile_photo_url: u.profile_photo_url
+              full_name: publicName(u) ?? "A professional",
+              profile_photo_url: publicPhotoUrl(u)
             },
             score,
             homeDist,
